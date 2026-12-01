@@ -190,7 +190,7 @@ void LidarSimNode::run() {
 
     // The TF is the pose at the start of the revolution. Point `time` is the offset from this
     // stamp. With skew on, the point is in the sensor frame at stamp + time. With disable_skew,
-    // every point is in the frame of this TF.
+    // every point has time 0 and is in the frame of this TF.
     const TimedPose& reference = poses.front();
     tf_broadcaster_.sendTransform(toTransformMsg(reference.position, reference.orientation,
                                                  world_frame_, tf_child_frame_, scan_start));

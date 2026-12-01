@@ -112,7 +112,7 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | `range_noise_stddev` | double | 0.0 | Gaussian standard deviation added to each measured range [m]. 0 disables it |
 | `counterclockwise` | bool | false | Spin seen from above. False is clockwise, a negative rotation about \(+z\). True reverses it |
 | `azimuth_offset_deg` | double | 180 | Azimuth of the first firing. 0 is \(+x\) (forward), 180 is \(-x\) (the back). The value 0 still means forward |
-| `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution. The scan is still computed after the period ends |
+| `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution and set every point `time` to 0. The scan is still computed after the period ends |
 | `intensity` | double | 60.0 | Intensity of every return |
 | `num_threads` | int | 8 | Ray casting threads |
 | `initial_position` | double[3] | [0, 0, 2] | Sensor position before the first `lidar_odom_gt` message |

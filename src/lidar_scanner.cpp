@@ -214,7 +214,8 @@ void LidarScanner::scanRings(const World& world, const Eigen::Vector3d& position
       hit.azimuth = azimuths_[i];
       hit.intensity = config_.intensity;
       hit.ring = static_cast<std::uint16_t>(ring);
-      hit.time = firing_times_[i] + ring * ring_time_step_;
+      // The whole cloud was measured from the pose at the start of the revolution.
+      hit.time = config_.disable_skew ? 0.0 : firing_times_[i] + ring * ring_time_step_;
     }
   }
 }

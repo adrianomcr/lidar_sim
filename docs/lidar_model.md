@@ -140,7 +140,8 @@ past. A column later than the last sample received in the window keeps that last
 default 50 Hz motion update and 10 Hz scan that gap is at most one motion step.
 
 `disable_skew` leaves that wait in place and then casts every beam from the pose at time 0, the
-start of the revolution. The cloud then matches that one pose, with no shear.
+start of the revolution. Every point's `time` is 0 as well, so `stamp + time` is that same
+instant. The cloud matches that one pose, with no shear.
 
 The cloud stamp and the `world -> tf_child_frame` TF are the pose at time 0. Call that instant
 $t_1$ and the end of the revolution $t_2 = t_1 + T$. `sim_lidar` waits until $t_2$, then casts

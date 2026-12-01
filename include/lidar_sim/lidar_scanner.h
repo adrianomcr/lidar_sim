@@ -26,7 +26,7 @@ struct LidarConfig {
   bool counterclockwise = false;
   /// Azimuth of the first firing [rad]. 0 is +x (forward), pi is -x (the back).
   double azimuth_offset = M_PI;
-  /// When set, every beam of a revolution is cast from the pose at time 0.
+  /// When set, every beam is cast from the pose at time 0 and every point time is 0.
   bool disable_skew = false;
   float intensity = 60.0f;        ///< Intensity assigned to every return.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
