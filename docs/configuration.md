@@ -109,6 +109,7 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | `min_elevation_deg` | double | −45 | Elevation of ring 0 |
 | `max_elevation_deg` | double | 45 | Elevation of the last ring |
 | `min_range`, `max_range` | double | 1.0, 100.0 | Valid range interval [m], exclusive |
+| `range_noise_stddev` | double | 0.0 | Gaussian standard deviation added to each measured range [m]. 0 disables it |
 | `intensity` | double | 60.0 | Intensity of every return |
 | `num_threads` | int | 8 | Ray casting threads |
 | `initial_position` | double[3] | [0, 0, 2] | Sensor position before the first `lidar_odom_gt` message |

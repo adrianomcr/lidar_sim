@@ -20,6 +20,7 @@ LidarConfig readLidarConfig(const ros::NodeHandle& pnh) {
   config.max_elevation = degToRad(getRequiredParam<double>(pnh, "max_elevation_deg"));
   config.min_range = getRequiredParam<double>(pnh, "min_range");
   config.max_range = getRequiredParam<double>(pnh, "max_range");
+  config.range_noise_stddev = getRequiredParam<double>(pnh, "range_noise_stddev");
   config.intensity = static_cast<float>(getRequiredParam<double>(pnh, "intensity"));
   config.num_threads = getRequiredParam<int>(pnh, "num_threads");
   return config;

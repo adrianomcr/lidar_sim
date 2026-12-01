@@ -46,6 +46,7 @@ struct SimulationConfig {
     double max_elevation_deg = 45.0;
     double min_range = 1.0;
     double max_range = 100.0;
+    double range_noise_stddev = 0.0;
     double intensity = 60.0;
     int num_threads = 8;
     Eigen::Vector3d initial_position = Eigen::Vector3d(0.0, 0.0, 2.0);

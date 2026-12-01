@@ -13,6 +13,7 @@ of $N_r$ beams (rings) fired $N_a$ times per revolution at evenly spaced azimuth
 | $e_{\min}$ | `min_elevation` [rad] | `min_elevation_deg` | −45° |
 | $e_{\max}$ | `max_elevation` [rad] | `max_elevation_deg` | 45° |
 | $r_{\min}$, $r_{\max}$ | `min_range`, `max_range` | same | 1 m, 100 m |
+| $\sigma_r$ | `range_noise_stddev` | `range_noise_stddev` | 0 m |
 | | `intensity` | `intensity` | 60 |
 | | `num_threads` | `num_threads` | 8 |
 
@@ -68,21 +69,26 @@ the pose: inside a column they are only $\Delta t / N_r$ apart.
    $o = x_i$, $d = R_i\thinspace b_{i,k}$, and get the closest distance $t^\star$
    ([Ray casting](ray_casting.md)).
 2. Keep the return only if $r_{\min} < t^\star < r_{\max}$. Misses ($t^\star = \infty$) and hits
-   outside the range are marked invalid.
+   outside the range are marked invalid. A kept range is then reported as
+   $t^\star + n$, where $n$ is a sample from $\mathcal{N}(0, \sigma_r^2)$. The samples are drawn
+   once, one per beam, when the scanner is built, and each revolution randomly permutes them
+   onto the beams. $\sigma_r = 0$ adds nothing. A noisy range that falls outside
+   $(r_{\min}, r_{\max})$ is dropped. Noise is not applied to misses, so it cannot create a
+   return.
 3. Store the hit in the sensor frame at the firing. The driver of a real spinning LiDAR does
    the same and does not remove ego-motion:
 
 ```math
-p_{i,k} = t^\star\, b_{i,k}.
+p_{i,k} = (t^\star + n)\, b_{i,k}.
 ```
 
-`azimuth` stays $\alpha_i$ and `distance` stays the range along the firing ray. The cloud frame
+`azimuth` stays $\alpha_i$ and `distance` is the noisy range $t^\star + n$. The cloud frame
 published with the scan is the pose at time 0. A point measured later was taken from another
 pose, so treating every $p_{i,k}$ as a coordinate in that one frame shears the cloud. The world
 point, and the input to a deskew, is
 
 ```math
-p_w = x_i + R_i\, p_{i,k} = x_i + t^\star\, R_i\, b_{i,k}.
+p_w = x_i + R_i\, p_{i,k} = x_i + (t^\star + n)\, R_i\, b_{i,k}.
 ```
 
 Each `LidarReturn` stores `valid`, the point, `distance` $= t^\star$, `azimuth` $= \alpha_i$, the
@@ -168,8 +174,8 @@ when a scan takes longer than the scan period, which means the published rate wi
 
 ## What is not modeled
 
-The sensor is ideal. There is no range noise, no reflectivity-dependent intensity, no beam
-divergence or multiple returns, and no dropouts. Motion during a revolution is modeled as a
-rigid pose per column, interpolated from the poses the caller supplies. The core library is the
-place to add the rest: the rays are cast in `LidarScanner::scanRings()` and
-`LidarScanner::scanMovingRings()`.
+The sensor has no reflectivity-dependent intensity, no beam divergence or multiple returns,
+and no dropouts. Range noise is optional white Gaussian noise on an accepted range. Motion
+during a revolution is modeled as a rigid pose per column, interpolated from the poses the
+caller supplies. The core library is the place to add the rest: the rays are cast in
+`LidarScanner::scanRings()` and `LidarScanner::scanMovingRings()`.

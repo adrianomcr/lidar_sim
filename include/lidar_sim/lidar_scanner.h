@@ -2,6 +2,7 @@
 #define LIDAR_SIM_LIDAR_SCANNER_H
 
 #include <cstdint>
+#include <random>
 #include <vector>
 
 #include <Eigen/Geometry>
@@ -19,6 +20,7 @@ struct LidarConfig {
   double max_elevation = 0.0;     ///< Elevation of the last ring [rad].
   double min_range = 1.0;         ///< Hits closer than this are dropped [m].
   double max_range = 100.0;       ///< Hits farther than this are dropped [m].
+  double range_noise_stddev = 0.0;  ///< Gaussian stddev on measured range [m]. 0 disables it.
   float intensity = 60.0f;        ///< Intensity assigned to every return.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
 };
@@ -83,6 +85,8 @@ class LidarScanner {
     Eigen::Matrix3d world_rotation = Eigen::Matrix3d::Identity();  ///< Firing sensor to world.
   };
 
+  void permuteRangeNoise() const;
+
   void scanRings(const World& world, const Eigen::Vector3d& position,
                  const Eigen::Matrix3d& rotation, int first_ring, int last_ring,
                  std::vector<LidarReturn>& returns) const;
@@ -91,6 +95,9 @@ class LidarScanner {
                        int first_ring, int last_ring, std::vector<LidarReturn>& returns) const;
 
   LidarConfig config_;
+  /// One Gaussian sample per beam, drawn at construction. Each scan shuffles it.
+  mutable std::vector<double> range_noise_;
+  mutable std::mt19937 range_noise_rng_;
   std::vector<Eigen::Vector3d> beam_directions_;  ///< Unit beam directions in the sensor frame.
   std::vector<float> azimuths_;                   ///< Azimuth of each azimuth step.
   std::vector<double> firing_times_;              ///< Time of ring 0 at each azimuth step [s].

@@ -205,6 +205,7 @@ LidarConfig SimulationConfig::lidarConfig() const {
   config.max_elevation = degToRad(lidar.max_elevation_deg);
   config.min_range = lidar.min_range;
   config.max_range = lidar.max_range;
+  config.range_noise_stddev = lidar.range_noise_stddev;
   config.intensity = static_cast<float>(lidar.intensity);
   config.num_threads = lidar.num_threads;
   return config;
@@ -291,6 +292,7 @@ SimulationConfig loadSimulationConfig(const std::string& path) {
     config.lidar.max_elevation_deg = readDouble(lidar, "max_elevation_deg", "sim_lidar/");
     config.lidar.min_range = readDouble(lidar, "min_range", "sim_lidar/");
     config.lidar.max_range = readDouble(lidar, "max_range", "sim_lidar/");
+    config.lidar.range_noise_stddev = readDouble(lidar, "range_noise_stddev", "sim_lidar/");
     config.lidar.intensity = readDouble(lidar, "intensity", "sim_lidar/");
     config.lidar.num_threads = readInt(lidar, "num_threads", "sim_lidar/");
     config.lidar.initial_position = readVector3(lidar, "initial_position", "sim_lidar/");
@@ -366,6 +368,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  max_elevation_deg: " << formatNumber(lidar.max_elevation_deg) << "\n";
   out << "  min_range: " << formatNumber(lidar.min_range) << "\n";
   out << "  max_range: " << formatNumber(lidar.max_range) << "\n";
+  out << "  range_noise_stddev: " << formatNumber(lidar.range_noise_stddev) << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";
   out << "  num_threads: " << lidar.num_threads << "\n\n";
   out << "  initial_position: " << formatVector(lidar.initial_position) << "\n";

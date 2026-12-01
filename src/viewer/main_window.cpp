@@ -210,6 +210,8 @@ void MainWindow::buildUi() {
   max_elevation_ = addDouble(lidar_form, "Max elevation", -89.0, 89.0, " deg");
   min_range_ = addDouble(lidar_form, "Min range", 0.0, 10000.0, " m");
   max_range_ = addDouble(lidar_form, "Max range", 0.1, 10000.0, " m");
+  range_noise_ = addDouble(lidar_form, "Range noise", 0.0, 100.0, " m");
+  range_noise_->setSingleStep(0.01);
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
@@ -474,6 +476,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(max_elevation_, config.lidar.max_elevation_deg);
   set(min_range_, config.lidar.min_range);
   set(max_range_, config.lidar.max_range);
+  set(range_noise_, config.lidar.range_noise_stddev);
   set(intensity_, config.lidar.intensity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
@@ -527,6 +530,7 @@ SimulationConfig MainWindow::readForm() const {
   config.lidar.max_elevation_deg = max_elevation_->value();
   config.lidar.min_range = min_range_->value();
   config.lidar.max_range = max_range_->value();
+  config.lidar.range_noise_stddev = range_noise_->value();
   config.lidar.intensity = intensity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);

@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <stdexcept>
 #include <thread>
 
 namespace lidar_sim {
 
-LidarScanner::LidarScanner(const LidarConfig& config) : config_(config) {
+LidarScanner::LidarScanner(const LidarConfig& config)
+    : config_(config), range_noise_rng_(std::random_device{}()) {
   if (config_.scan_rate <= 0.0) {
     throw std::invalid_argument("scan_rate must be positive");
   }
@@ -19,6 +21,9 @@ LidarScanner::LidarScanner(const LidarConfig& config) : config_(config) {
   }
   if (config_.min_range < 0.0 || config_.max_range <= config_.min_range) {
     throw std::invalid_argument("ranges must satisfy 0 <= min_range < max_range");
+  }
+  if (config_.range_noise_stddev < 0.0) {
+    throw std::invalid_argument("range_noise_stddev must not be negative");
   }
   config_.num_threads = std::max(1, std::min(config_.num_threads, config_.num_rings));
 
@@ -46,6 +51,21 @@ LidarScanner::LidarScanner(const LidarConfig& config) : config_(config) {
           Eigen::Vector3d(std::cos(elevation) * std::cos(azimuth),
                           -std::cos(elevation) * std::sin(azimuth), std::sin(elevation));
     }
+  }
+
+  // Drawn once. Scans only reshuffle these values onto the beams.
+  if (config_.range_noise_stddev > 0.0) {
+    std::normal_distribution<double> normal(0.0, config_.range_noise_stddev);
+    range_noise_.resize(beam_directions_.size());
+    for (double& sample : range_noise_) {
+      sample = normal(range_noise_rng_);
+    }
+  }
+}
+
+void LidarScanner::permuteRangeNoise() const {
+  if (range_noise_.size() > 1) {
+    std::shuffle(range_noise_.begin(), range_noise_.end(), range_noise_rng_);
   }
 }
 
@@ -99,6 +119,7 @@ void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
     scan(world, poses.front().position, poses.front().orientation, returns);
     return;
   }
+  permuteRangeNoise();
 
   // One pose per column. Rings inside a column share it: they are microseconds apart.
   // The point stored for a hit stays in this firing frame (range times the beam). Putting the
@@ -132,6 +153,7 @@ void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
 void LidarScanner::scan(const World& world, const Eigen::Vector3d& position,
                         const Eigen::Quaterniond& orientation,
                         std::vector<LidarReturn>& returns) const {
+  permuteRangeNoise();
   returns.resize(beam_directions_.size());
   const Eigen::Matrix3d rotation = orientation.normalized().toRotationMatrix();
 
@@ -166,8 +188,16 @@ void LidarScanner::scanRings(const World& world, const Eigen::Vector3d& position
       if (!hit.valid) {
         continue;
       }
-      hit.point = distance * beam;
-      hit.distance = static_cast<float>(distance);
+      double range = distance;
+      if (!range_noise_.empty()) {
+        range += range_noise_[index];
+        if (!(range > config_.min_range && range < config_.max_range)) {
+          hit.valid = false;
+          continue;
+        }
+      }
+      hit.point = range * beam;
+      hit.distance = static_cast<float>(range);
       hit.azimuth = azimuths_[i];
       hit.intensity = config_.intensity;
       hit.ring = static_cast<std::uint16_t>(ring);
@@ -193,9 +223,17 @@ void LidarScanner::scanMovingRings(const World& world, const std::vector<ColumnF
       if (!hit.valid) {
         continue;
       }
+      double range = distance;
+      if (!range_noise_.empty()) {
+        range += range_noise_[index];
+        if (!(range > config_.min_range && range < config_.max_range)) {
+          hit.valid = false;
+          continue;
+        }
+      }
       // Instantaneous sensor frame. Ego-motion is not removed here.
-      hit.point = distance * beam;
-      hit.distance = static_cast<float>(distance);
+      hit.point = range * beam;
+      hit.distance = static_cast<float>(range);
       hit.azimuth = azimuths_[i];
       hit.intensity = config_.intensity;
       hit.ring = static_cast<std::uint16_t>(ring);

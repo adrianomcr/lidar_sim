@@ -25,6 +25,7 @@ sim_lidar:
   max_elevation_deg: 45.0     # elevation of the last ring (rings are evenly spaced)
   min_range: 1.0
   max_range: 100.0
+  range_noise_stddev: 0.0    # Gaussian stddev on each measured range [m]. 0 disables it
   intensity: 60.0             # intensity reported for every return
   num_threads: 8
 
