@@ -68,8 +68,16 @@ LidarScanner::LidarScanner(const LidarConfig& config)
   if (config_.range_noise_stddev > 0.0) {
     std::normal_distribution<double> normal(0.0, config_.range_noise_stddev);
     range_noise_.resize(beam_directions_.size());
+    double sum = 0.0;
     for (double& sample : range_noise_) {
       sample = normal(range_noise_rng_);
+      sum += sample;
+    }
+    // A finite draw has a nonzero mean. Removing it makes the values average to zero,
+    // so a scan does not shift the whole cloud in range.
+    const double mean = sum / static_cast<double>(range_noise_.size());
+    for (double& sample : range_noise_) {
+      sample -= mean;
     }
   }
 }

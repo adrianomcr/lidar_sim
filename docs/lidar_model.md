@@ -93,8 +93,8 @@ the pose: inside a column they are only $\Delta t / N_r$ apart.
 2. Keep the return only if $r_{\min} < t^\star < r_{\max}$. Misses ($t^\star = \infty$) and hits
    outside the range are marked invalid. A kept range is then reported as
    $t^\star + n$, where $n$ is a sample from $\mathcal{N}(0, \sigma_r^2)$. The samples are drawn
-   once, one per beam, when the scanner is built, and each revolution randomly permutes them
-   onto the beams. $\sigma_r = 0$ adds nothing. A noisy range that falls outside
+   once, one per beam, when the scanner is built. Their mean is then subtracted, so the values
+   average to zero, and each revolution randomly permutes them onto the beams. $\sigma_r = 0$ adds nothing. A noisy range that falls outside
    $(r_{\min}, r_{\max})$ is dropped. Noise is not applied to misses, so it cannot create a
    return.
 3. Store the hit in the sensor frame at the firing. The driver of a real spinning LiDAR does
