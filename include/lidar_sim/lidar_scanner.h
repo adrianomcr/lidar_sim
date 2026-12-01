@@ -23,6 +23,14 @@ struct LidarConfig {
   int num_threads = 1;            ///< Worker threads used to cast the rays.
 };
 
+/// Sensor pose in the world at one instant of a revolution.
+/// `time` is seconds after the start of that revolution. `orientation` rotates sensor to world.
+struct TimedPose {
+  double time = 0.0;
+  Eigen::Vector3d position = Eigen::Vector3d::Zero();
+  Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
+};
+
 /// One firing of one beam. Geometric fields are only meaningful when `valid` is true.
 struct LidarReturn {
   bool valid = false;
@@ -50,12 +58,37 @@ class LidarScanner {
   void scan(const World& world, const Eigen::Vector3d& position,
             const Eigen::Quaterniond& orientation, std::vector<LidarReturn>& returns) const;
 
+  /// Simulates one revolution whose pose changes with time.
+  ///
+  /// `poses` are samples of the sensor pose over this revolution, ordered by non-decreasing
+  /// `time` (seconds from the start). Each column is cast from the pose interpolated at its
+  /// firing time: position is linear, orientation is a slerp. Times before the first sample and
+  /// after the last sample hold that endpoint, so a beam is never cast from a pose the caller
+  /// did not record. One sample reproduces `scan` with a frozen pose.
+  ///
+  /// Each return is the hit in the sensor frame at that firing, `distance * beam`. The poses
+  /// are not baked into the coordinates: reading every point as if it belonged to the pose at
+  /// time 0 is the motion skew. A deskew rebuilds the world hit as
+  /// `x(time) + R(time) * point` and expresses it in one frame.
+  /// @throws std::invalid_argument if `poses` is empty or not ordered by time.
+  void scan(const World& world, const std::vector<TimedPose>& poses,
+            std::vector<LidarReturn>& returns) const;
+
   const LidarConfig& config() const { return config_; }
 
  private:
+  /// Sensor pose used to cast one azimuth column.
+  struct ColumnFrame {
+    Eigen::Vector3d world_origin = Eigen::Vector3d::Zero();
+    Eigen::Matrix3d world_rotation = Eigen::Matrix3d::Identity();  ///< Firing sensor to world.
+  };
+
   void scanRings(const World& world, const Eigen::Vector3d& position,
                  const Eigen::Matrix3d& rotation, int first_ring, int last_ring,
                  std::vector<LidarReturn>& returns) const;
+
+  void scanMovingRings(const World& world, const std::vector<ColumnFrame>& columns,
+                       int first_ring, int last_ring, std::vector<LidarReturn>& returns) const;
 
   LidarConfig config_;
   std::vector<Eigen::Vector3d> beam_directions_;  ///< Unit beam directions in the sensor frame.

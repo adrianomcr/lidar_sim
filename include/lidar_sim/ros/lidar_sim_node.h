@@ -1,6 +1,7 @@
 #ifndef LIDAR_SIM_ROS_LIDAR_SIM_NODE_H
 #define LIDAR_SIM_ROS_LIDAR_SIM_NODE_H
 
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,9 @@ namespace lidar_sim {
 /// Follows the sensor pose received on `lidar_odom_gt`, simulates one revolution per scan
 /// period against the world file, and publishes the cloud on `velodyne_points` together with
 /// the ground-truth transform `world_frame` -> `tf_child_frame`. The cloud stays in
-/// `lidar_frame`. Parameters are read from the private namespace.
+/// `lidar_frame`. Each point is in the sensor frame at its firing, and the transform is the
+/// pose at the start of that revolution.
+/// Parameters are read from the private namespace.
 class LidarSimNode {
  public:
   /// @throws std::runtime_error on missing parameters or an invalid world file.
@@ -31,7 +34,17 @@ class LidarSimNode {
   void run();
 
  private:
+  struct StampedPose {
+    ros::Time stamp;
+    Eigen::Vector3d position = Eigen::Vector3d::Zero();
+    Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
+  };
+
   void odometryCallback(const nav_msgs::Odometry::ConstPtr& msg);
+  /// Poses whose stamps fall in [start, start + period], plus the sample at or just before start.
+  /// Times in the result are seconds after `start`.
+  std::vector<TimedPose> posesForScan(const ros::Time& start, double period) const;
+  void trimPoseHistory(const ros::Time& start);
 
   World world_;
   LidarScanner scanner_;
@@ -42,6 +55,8 @@ class LidarSimNode {
 
   Eigen::Vector3d position_;
   Eigen::Quaterniond orientation_;
+  /// Odometry received so far, ordered by stamp. The callback runs only from `run`.
+  std::deque<StampedPose> pose_history_;
 
   ros::Subscriber odometry_sub_;
   ros::Publisher cloud_pub_;

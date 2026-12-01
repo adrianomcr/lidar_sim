@@ -78,6 +78,8 @@ class SimulationSession {
   void composePoints(std::vector<float>& points, int& count);
   void refreshCloudIfDecayChanged();
   void stepMotion(double dt);
+  void beginScanWindow();
+  void recordScanPose();
   void rememberTrail(const Eigen::Vector3d& position);
   Eigen::Vector3d sensorPosition() const;
   Eigen::Quaterniond sensorOrientation() const;
@@ -93,6 +95,10 @@ class SimulationSession {
   std::unique_ptr<DroneSimulator> drone_;
   std::unique_ptr<CircularTrajectory> circle_;
   double sim_time_ = 0.0;
+  /// Poses of the revolution in progress. `time` is seconds after `window_start_`.
+  /// The sample at time 0 is the frame the cloud is expressed in.
+  double window_start_ = 0.0;
+  std::vector<TimedPose> window_poses_;
   std::vector<Eigen::Vector3d> trail_;
   std::vector<LidarReturn> returns_;
 

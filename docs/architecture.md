@@ -180,9 +180,10 @@ flowchart LR
 ```
 
 1. The motion node integrates its model at 50 Hz and publishes the LiDAR pose on `lidar_odom_gt`.
-2. `sim_lidar` keeps the latest pose. At 10 Hz it computes a full revolution with the sensor frozen
-   at that pose, waits for the end of the scan period, and publishes the cloud and the
-   `world -> tf_child_frame` transform with the same timestamp.
+2. `sim_lidar` buffers those poses. Each revolution it waits out the scan period, interpolates a
+   pose for every azimuth column, and casts the rays from those poses. Points are published in
+   the sensor frame of their own firing. The `world -> tf_child_frame` transform is the pose at
+   the start of the revolution, and it shares the cloud stamp.
 
 The nodes only share the `lidar_odom_gt` topic, so any other source of poses (a bag file, a
 different simulator, a teleop node) can drive `sim_lidar`.

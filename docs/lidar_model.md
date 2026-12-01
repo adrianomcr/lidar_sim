@@ -54,17 +54,35 @@ All directions, azimuths and firing times are computed once in the constructor.
 ## One revolution
 
 `scan(world, position, orientation, returns)` simulates a full revolution with the sensor frozen
-at the pose $(x, R)$:
+at the pose $(x, R)$. `scan(world, poses, returns)` does the same from a list of `TimedPose`
+samples, so the sensor can be somewhere else at the end of the revolution than at the start.
+One sample reproduces the frozen scan. Times are seconds after the start of the revolution and
+must be non-decreasing.
 
-1. For each beam, cast the world ray $o = x$, $d = R\thinspace b_{i,k}$ and get the closest distance
-   $t^\star$ ([Ray casting](ray_casting.md)).
+Column $i$ is cast from the pose interpolated at its firing time $\tau_i$ (ring 0 of that
+column). Position is linear between the surrounding samples and orientation is a slerp. A time
+before the first sample or after the last sample holds that endpoint. Rings of one column share
+the pose: inside a column they are only $\Delta t / N_r$ apart.
+
+1. For each beam, cast the world ray from the firing pose $(x_i, R_i)$:
+   $o = x_i$, $d = R_i\thinspace b_{i,k}$, and get the closest distance $t^\star$
+   ([Ray casting](ray_casting.md)).
 2. Keep the return only if $r_{\min} < t^\star < r_{\max}$. Misses ($t^\star = \infty$) and hits
    outside the range are marked invalid.
-3. Express the hit in the sensor frame. The ray is rigidly attached to the sensor, so this is
-   simply
+3. Store the hit in the sensor frame at the firing. The driver of a real spinning LiDAR does
+   the same and does not remove ego-motion:
 
 ```math
-p_{i,k} = R^\top \big( (x + t^\star R\, b_{i,k}) - x \big) = t^\star\, b_{i,k}.
+p_{i,k} = t^\star\, b_{i,k}.
+```
+
+`azimuth` stays $\alpha_i$ and `distance` stays the range along the firing ray. The cloud frame
+published with the scan is the pose at time 0. A point measured later was taken from another
+pose, so treating every $p_{i,k}$ as a coordinate in that one frame shears the cloud. The world
+point, and the input to a deskew, is
+
+```math
+p_w = x_i + R_i\, p_{i,k} = x_i + t^\star\, R_i\, b_{i,k}.
 ```
 
 Each `LidarReturn` stores `valid`, the point, `distance` $= t^\star$, `azimuth` $= \alpha_i$, the
@@ -85,17 +103,20 @@ following ring is one step of $\Delta t / N_r$ later. The first beam of the scan
 the defaults ($T = 0.1$ s, 1024 columns, 64 rings) that step is about 1.53 µs, and the last beam
 falls just short of 0.1 s.
 
-The geometry of a scan uses a **single pose** for the whole revolution: the simulator does not
-reproduce the motion distortion of a sensor moving while it spins, even though the `time` field
-describes the sweep. An algorithm that deskews clouds from the `time` field and the sensor motion
-(IMU or odometry) will correct a distortion that is not there; disable deskewing when feeding it
-simulated clouds.
+The firing pose $(x(\tau), R(\tau))$ is that interpolation. It is not the analytic circle and not
+an integration inside the scanner: the caller passes the poses the sensor actually had. The
+viewer records a sample on every motion step while it advances through the revolution, then
+casts. `sim_lidar` does the same with `lidar_odom_gt`. It waits out the scan period first,
+buffering poses as they arrive, and only then casts, so a beam's firing time is already in the
+past. A column later than the last sample received in the window keeps that last pose. At the
+default 50 Hz motion update and 10 Hz scan that gap is at most one motion step.
 
-In the ROS node, the pose is the latest one received on `lidar_odom_gt` when the computation
-starts. The node then waits for the end of the scan period and publishes the cloud and the
-`world -> tf_child_frame` TF with the same stamp and the same pose. With the default
-`tf_child_frame` (`lidar`) the cloud is consistent with TF. The stamp is the publication time,
-about one scan period after the pose was sampled.
+The cloud stamp and the `world -> tf_child_frame` TF are the pose at time 0. `time` is the
+offset from that stamp, so the ROS time of a beam is `stamp + time`, and the pose it was
+measured with is the interpolated `lidar_odom_gt` pose at that instant. Placing the whole cloud
+with the TF alone leaves the skew in the scene; transforming each point by the pose at
+`stamp + time` removes it. The message is published once the revolution has been simulated, so
+the stamp is earlier than the publication time by about one scan period plus the ray-cast time.
 
 ## Point cloud format
 
@@ -148,5 +169,7 @@ when a scan takes longer than the scan period, which means the published rate wi
 ## What is not modeled
 
 The sensor is ideal. There is no range noise, no reflectivity-dependent intensity, no beam
-divergence or multiple returns, no dropouts, and no motion distortion within a revolution. The
-core library is the place to add them: everything happens in `LidarScanner::scanRings()`.
+divergence or multiple returns, and no dropouts. Motion during a revolution is modeled as a
+rigid pose per column, interpolated from the poses the caller supplies. The core library is the
+place to add the rest: the rays are cast in `LidarScanner::scanRings()` and
+`LidarScanner::scanMovingRings()`.
