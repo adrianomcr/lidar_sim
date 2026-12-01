@@ -49,6 +49,7 @@ struct SimulationConfig {
     double range_noise_stddev = 0.0;
     bool counterclockwise = false;
     double azimuth_offset_deg = 180.0;
+    bool disable_skew = false;
     double intensity = 60.0;
     int num_threads = 8;
     Eigen::Vector3d initial_position = Eigen::Vector3d(0.0, 0.0, 2.0);

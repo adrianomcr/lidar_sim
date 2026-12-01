@@ -30,6 +30,9 @@ sim_lidar:
   counterclockwise: false
   # Azimuth of the first firing [deg]. 0 is +x (forward), 180 is -x (the back). Azimuth 0 stays +x.
   azimuth_offset_deg: 180.0
+  # When true, every beam is cast from the pose at the start of the revolution. The node still
+  # waits until the scan period ends before casting.
+  disable_skew: false
   intensity: 60.0             # intensity reported for every return
   num_threads: 8
 

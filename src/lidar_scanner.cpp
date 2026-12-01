@@ -126,8 +126,10 @@ void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
       throw std::invalid_argument("scan poses must be ordered by time");
     }
   }
-  if (poses.size() == 1) {
-    scan(world, poses.front().position, poses.front().orientation, returns);
+  // disable_skew holds the pose from the start of the revolution for every firing.
+  if (poses.size() == 1 || config_.disable_skew) {
+    const TimedPose frozen = config_.disable_skew ? poseAt(poses, 0.0, 0) : poses.front();
+    scan(world, frozen.position, frozen.orientation, returns);
     return;
   }
   permuteRangeNoise();

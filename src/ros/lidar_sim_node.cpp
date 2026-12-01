@@ -23,6 +23,7 @@ LidarConfig readLidarConfig(const ros::NodeHandle& pnh) {
   config.range_noise_stddev = getRequiredParam<double>(pnh, "range_noise_stddev");
   config.counterclockwise = getRequiredParam<bool>(pnh, "counterclockwise");
   config.azimuth_offset = degToRad(getRequiredParam<double>(pnh, "azimuth_offset_deg"));
+  config.disable_skew = getRequiredParam<bool>(pnh, "disable_skew");
   config.intensity = static_cast<float>(getRequiredParam<double>(pnh, "intensity"));
   config.num_threads = getRequiredParam<int>(pnh, "num_threads");
   return config;
@@ -181,7 +182,8 @@ void LidarSimNode::run() {
     }
 
     // The TF is the pose at the start of the revolution. Point `time` is the offset from this
-    // stamp; the point itself is in the sensor frame at stamp + time.
+    // stamp. With skew on, the point is in the sensor frame at stamp + time. With disable_skew,
+    // every point is in the frame of this TF.
     const TimedPose& reference = poses.front();
     tf_broadcaster_.sendTransform(toTransformMsg(reference.position, reference.orientation,
                                                  world_frame_, tf_child_frame_, scan_start));

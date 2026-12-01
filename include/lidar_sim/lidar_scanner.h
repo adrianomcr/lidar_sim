@@ -26,6 +26,8 @@ struct LidarConfig {
   bool counterclockwise = false;
   /// Azimuth of the first firing [rad]. 0 is +x (forward), pi is -x (the back).
   double azimuth_offset = M_PI;
+  /// When set, every beam of a revolution is cast from the pose at time 0.
+  bool disable_skew = false;
   float intensity = 60.0f;        ///< Intensity assigned to every return.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
 };
@@ -78,7 +80,8 @@ class LidarScanner {
   /// `time` (seconds from the start). Each column is cast from the pose interpolated at its
   /// firing time: position is linear, orientation is a slerp. Times before the first sample and
   /// after the last sample hold that endpoint, so a beam is never cast from a pose the caller
-  /// did not record. One sample reproduces `scan` with a frozen pose.
+  /// did not record. One sample, or `LidarConfig::disable_skew`, casts the whole revolution
+  /// from the pose at time 0.
   ///
   /// Each return is the hit in the sensor frame at that firing, `distance * beam`. The poses
   /// are not baked into the coordinates: reading every point as if it belonged to the pose at

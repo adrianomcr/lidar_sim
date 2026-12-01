@@ -218,6 +218,12 @@ void MainWindow::buildUi() {
   azimuth_offset_ = addDouble(lidar_form, "Azimuth offset", -360.0, 360.0, " deg");
   azimuth_offset_->setSingleStep(1.0);
   azimuth_offset_->setToolTip("Azimuth of the first firing. 0 is +x (forward), 180 is -x (the back).");
+  disable_skew_ = new QCheckBox("Disable skew", lidar_box);
+  disable_skew_->setToolTip(
+      "Cast every beam from the pose at the start of the revolution. The scan still waits until "
+      "the period ends.");
+  lidar_form->addRow(disable_skew_);
+  QObject::connect(disable_skew_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   lidar_form->addRow(counterclockwise_);
   QObject::connect(counterclockwise_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
@@ -487,6 +493,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(range_noise_, config.lidar.range_noise_stddev);
   counterclockwise_->setChecked(config.lidar.counterclockwise);
   set(azimuth_offset_, config.lidar.azimuth_offset_deg);
+  disable_skew_->setChecked(config.lidar.disable_skew);
   set(intensity_, config.lidar.intensity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
@@ -543,6 +550,7 @@ SimulationConfig MainWindow::readForm() const {
   config.lidar.range_noise_stddev = range_noise_->value();
   config.lidar.counterclockwise = counterclockwise_->isChecked();
   config.lidar.azimuth_offset_deg = azimuth_offset_->value();
+  config.lidar.disable_skew = disable_skew_->isChecked();
   config.lidar.intensity = intensity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);

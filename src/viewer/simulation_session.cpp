@@ -416,8 +416,9 @@ void SimulationSession::scan() {
   const auto started = std::chrono::steady_clock::now();
   const Eigen::Vector3d position = sensorPosition();
   const Eigen::Quaterniond orientation = sensorOrientation().normalized();
-  // Two or more samples mean the body moved during this revolution. Points stay in the firing
-  // frame, so placing the cloud with the pose from the start of the revolution shows the skew.
+  // The cloud is drawn with the pose from the start of the revolution. With skew enabled, points
+  // stay in their firing frames, so that placement shows the smear. disable_skew casts every
+  // beam from that same start pose.
   Eigen::Vector3d cloud_position = position;
   Eigen::Quaterniond cloud_orientation = orientation;
   if (window_poses_.size() >= 2) {

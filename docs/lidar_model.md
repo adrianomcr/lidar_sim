@@ -16,6 +16,7 @@ of $N_r$ beams (rings) fired $N_a$ times per revolution at evenly spaced azimuth
 | $\sigma_r$ | `range_noise_stddev` | `range_noise_stddev` | 0 m |
 | | `counterclockwise` | `counterclockwise` | false |
 | \(\alpha_0\) | `azimuth_offset` [rad] | `azimuth_offset_deg` | 180° |
+| | `disable_skew` | `disable_skew` | false |
 | | `intensity` | `intensity` | 60 |
 | | `num_threads` | `num_threads` | 8 |
 
@@ -137,6 +138,9 @@ casts. `sim_lidar` does the same with `lidar_odom_gt`. It waits out the scan per
 buffering poses as they arrive, and only then casts, so a beam's firing time is already in the
 past. A column later than the last sample received in the window keeps that last pose. At the
 default 50 Hz motion update and 10 Hz scan that gap is at most one motion step.
+
+`disable_skew` leaves that wait in place and then casts every beam from the pose at time 0, the
+start of the revolution. The cloud then matches that one pose, with no shear.
 
 The cloud stamp and the `world -> tf_child_frame` TF are the pose at time 0. `time` is the
 offset from that stamp, so the ROS time of a beam is `stamp + time`, and the pose it was

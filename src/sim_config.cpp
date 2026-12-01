@@ -221,6 +221,7 @@ LidarConfig SimulationConfig::lidarConfig() const {
   config.range_noise_stddev = lidar.range_noise_stddev;
   config.counterclockwise = lidar.counterclockwise;
   config.azimuth_offset = degToRad(lidar.azimuth_offset_deg);
+  config.disable_skew = lidar.disable_skew;
   config.intensity = static_cast<float>(lidar.intensity);
   config.num_threads = lidar.num_threads;
   return config;
@@ -310,6 +311,7 @@ SimulationConfig loadSimulationConfig(const std::string& path) {
     config.lidar.range_noise_stddev = readDouble(lidar, "range_noise_stddev", "sim_lidar/");
     config.lidar.counterclockwise = readBool(lidar, "counterclockwise", "sim_lidar/");
     config.lidar.azimuth_offset_deg = readDouble(lidar, "azimuth_offset_deg", "sim_lidar/");
+    config.lidar.disable_skew = readBool(lidar, "disable_skew", "sim_lidar/");
     config.lidar.intensity = readDouble(lidar, "intensity", "sim_lidar/");
     config.lidar.num_threads = readInt(lidar, "num_threads", "sim_lidar/");
     config.lidar.initial_position = readVector3(lidar, "initial_position", "sim_lidar/");
@@ -388,6 +390,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  range_noise_stddev: " << formatNumber(lidar.range_noise_stddev) << "\n";
   out << "  counterclockwise: " << (lidar.counterclockwise ? "true" : "false") << "\n";
   out << "  azimuth_offset_deg: " << formatNumber(lidar.azimuth_offset_deg) << "\n";
+  out << "  disable_skew: " << (lidar.disable_skew ? "true" : "false") << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";
   out << "  num_threads: " << lidar.num_threads << "\n\n";
   out << "  initial_position: " << formatVector(lidar.initial_position) << "\n";
