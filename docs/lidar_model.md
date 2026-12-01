@@ -142,12 +142,20 @@ default 50 Hz motion update and 10 Hz scan that gap is at most one motion step.
 `disable_skew` leaves that wait in place and then casts every beam from the pose at time 0, the
 start of the revolution. The cloud then matches that one pose, with no shear.
 
-The cloud stamp and the `world -> tf_child_frame` TF are the pose at time 0. `time` is the
-offset from that stamp, so the ROS time of a beam is `stamp + time`, and the pose it was
-measured with is the interpolated `lidar_odom_gt` pose at that instant. Placing the whole cloud
-with the TF alone leaves the skew in the scene; transforming each point by the pose at
-`stamp + time` removes it. The message is published once the revolution has been simulated, so
-the stamp is earlier than the publication time by about one scan period plus the ray-cast time.
+The cloud stamp and the `world -> tf_child_frame` TF are the pose at time 0. Call that instant
+$t_1$ and the end of the revolution $t_2 = t_1 + T$. `sim_lidar` waits until $t_2$, then casts
+and publishes at $t_3$. The header stamp is $t_1$, the same convention as a real spinning lidar:
+the cloud is dated when the revolution started and is only sent once the points exist. `time`
+on a point is the offset from that stamp, so the ROS time of a beam is `stamp + time`. With skew
+enabled, the pose of that beam is the interpolated `lidar_odom_gt` pose at that instant. Placing
+the whole cloud with the TF alone leaves the skew in the scene; transforming each point by the
+pose at `stamp + time` removes it.
+
+$t_3 - t_2$ has to stay below $T$, or the next revolution is already over when its cast begins
+and the stamp falls further behind the publish time. Once a second `sim_lidar` logs the period,
+the mean and max of $t_3 - t_2$, the age of the stamp at publish ($t_3 - t_1$), and how many
+scans exceeded the period. A compute longer than $T$ is also a warning. The viewer status line
+shows the same comparison as `compute <ray-cast ms> / <period ms>`.
 
 ## Point cloud format
 

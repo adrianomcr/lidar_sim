@@ -843,17 +843,17 @@ void MainWindow::onTick() {
     mode = "drone";
   }
   const QString state = session_.playing() ? "Playing" : "Paused";
-  QString text = QString("%1 | %2 | t = %3 s | %4 points | scan %5 ms | %6 objects")
+  const double period_ms = 1000.0 / std::max(loaded_config_.lidar.scan_rate, 1e-6);
+  QString text = QString("%1 | %2 | t = %3 s | %4 points | compute %5 / %6 ms | %7 objects")
                      .arg(state)
                      .arg(mode)
                      .arg(snap.sim_time, 0, 'f', 2)
                      .arg(snap.valid_points)
                      .arg(snap.scan_ms, 0, 'f', 0)
+                     .arg(period_ms, 0, 'f', 0)
                      .arg(static_cast<qulonglong>(object_count_));
-  const double period_ms = 1000.0 / std::max(loaded_config_.lidar.scan_rate, 1e-6);
   if (snap.scan_ms > period_ms && snap.valid_points > 0) {
-    text += QString(" | slower than the %1 ms period; lower azimuth steps for a faster view")
-                .arg(period_ms, 0, 'f', 0);
+    text += " | compute exceeds the scan period";
   }
   play_button_->setEnabled(!session_.playing());
   pause_button_->setEnabled(session_.playing());

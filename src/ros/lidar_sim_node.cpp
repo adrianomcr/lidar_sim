@@ -153,6 +153,17 @@ void LidarSimNode::run() {
   const ros::Duration poll(std::min(0.002, scan_period));
   ros::Time scan_start = ros::Time::now();
 
+  // t1 is scan_start, t2 is scan_end, t3 is publication. The header stamp is t1. The ray cast
+  // runs from t2 to t3 and must finish inside one period or the next revolution starts late.
+  ros::WallTime stats_window_start = ros::WallTime::now();
+  int stats_count = 0;
+  int stats_overruns = 0;
+  double stats_compute_sum = 0.0;
+  double stats_compute_max = 0.0;
+  double stats_age_sum = 0.0;
+  double stats_age_max = 0.0;
+  double stats_late_max = 0.0;
+
   while (ros::ok()) {
     const ros::Time scan_end = scan_start + ros::Duration(scan_period);
     // The revolution is collected before any ray is cast, so every firing time is already
@@ -171,15 +182,11 @@ void LidarSimNode::run() {
     }
     ros::spinOnce();
 
+    const ros::Time compute_started_ros = ros::Time::now();
+    const ros::WallTime compute_started_wall = ros::WallTime::now();
+    const double started_late = (compute_started_ros - scan_end).toSec();
     const std::vector<TimedPose> poses = posesForScan(scan_start, scan_period);
-    const ros::WallTime start = ros::WallTime::now();
     scanner_.scan(world_, poses, returns_);
-    const double compute_time = (ros::WallTime::now() - start).toSec();
-    ROS_DEBUG("Scan computed in %.4f s from %zu poses", compute_time, poses.size());
-    if (compute_time > scan_period) {
-      ROS_WARN_THROTTLE(5.0, "Scan took %.3f s, longer than the %.3f s scan period", compute_time,
-                        scan_period);
-    }
 
     // The TF is the pose at the start of the revolution. Point `time` is the offset from this
     // stamp. With skew on, the point is in the sensor frame at stamp + time. With disable_skew,
@@ -189,6 +196,43 @@ void LidarSimNode::run() {
                                                  world_frame_, tf_child_frame_, scan_start));
     toPointCloud2(returns_, lidar_frame_, scan_start, cloud_, point_time_);
     cloud_pub_.publish(cloud_);
+
+    const double compute_time = (ros::WallTime::now() - compute_started_wall).toSec();
+    const double stamp_age = (ros::Time::now() - scan_start).toSec();
+    stats_count += 1;
+    stats_compute_sum += compute_time;
+    stats_compute_max = std::max(stats_compute_max, compute_time);
+    stats_age_sum += stamp_age;
+    stats_age_max = std::max(stats_age_max, stamp_age);
+    stats_late_max = std::max(stats_late_max, started_late);
+    ROS_DEBUG("Scan period %.4f s, compute %.4f s, stamp age %.4f s, started %.4f s after t2",
+              scan_period, compute_time, stamp_age, started_late);
+    if (compute_time > scan_period) {
+      stats_overruns += 1;
+      ROS_WARN_THROTTLE(1.0,
+                        "Scan compute %.3f s exceeds the %.3f s period, so the next revolution "
+                        "starts late",
+                        compute_time, scan_period);
+    }
+
+    const double stats_elapsed = (ros::WallTime::now() - stats_window_start).toSec();
+    if (stats_elapsed >= 1.0) {
+      const double compute_mean = stats_compute_sum / stats_count;
+      ROS_INFO("Scan timing: period %.3f s | compute mean %.3f s max %.3f s (%.0f%% of period) | "
+               "stamp age at publish mean %.3f s max %.3f s | started late by up to %.3f s | "
+               "%d scans, %d over period",
+               scan_period, compute_mean, stats_compute_max,
+               100.0 * stats_compute_max / scan_period, stats_age_sum / stats_count, stats_age_max,
+               std::max(0.0, stats_late_max), stats_count, stats_overruns);
+      stats_window_start = ros::WallTime::now();
+      stats_count = 0;
+      stats_overruns = 0;
+      stats_compute_sum = 0.0;
+      stats_compute_max = 0.0;
+      stats_age_sum = 0.0;
+      stats_age_max = 0.0;
+      stats_late_max = 0.0;
+    }
 
     scan_start = scan_end;
     trimPoseHistory(scan_start);
