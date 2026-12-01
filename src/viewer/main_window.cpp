@@ -212,6 +212,14 @@ void MainWindow::buildUi() {
   max_range_ = addDouble(lidar_form, "Max range", 0.1, 10000.0, " m");
   range_noise_ = addDouble(lidar_form, "Range noise", 0.0, 100.0, " m");
   range_noise_->setSingleStep(0.01);
+  counterclockwise_ = new QCheckBox("Counterclockwise", lidar_box);
+  counterclockwise_->setToolTip(
+      "Spin seen from above. Unchecked is clockwise, a negative rotation about +z.");
+  azimuth_offset_ = addDouble(lidar_form, "Azimuth offset", -360.0, 360.0, " deg");
+  azimuth_offset_->setSingleStep(1.0);
+  azimuth_offset_->setToolTip("Azimuth of the first firing. 0 is +x (forward), 180 is -x (the back).");
+  lidar_form->addRow(counterclockwise_);
+  QObject::connect(counterclockwise_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
@@ -477,6 +485,8 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(min_range_, config.lidar.min_range);
   set(max_range_, config.lidar.max_range);
   set(range_noise_, config.lidar.range_noise_stddev);
+  counterclockwise_->setChecked(config.lidar.counterclockwise);
+  set(azimuth_offset_, config.lidar.azimuth_offset_deg);
   set(intensity_, config.lidar.intensity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
@@ -531,6 +541,8 @@ SimulationConfig MainWindow::readForm() const {
   config.lidar.min_range = min_range_->value();
   config.lidar.max_range = max_range_->value();
   config.lidar.range_noise_stddev = range_noise_->value();
+  config.lidar.counterclockwise = counterclockwise_->isChecked();
+  config.lidar.azimuth_offset_deg = azimuth_offset_->value();
   config.lidar.intensity = intensity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);

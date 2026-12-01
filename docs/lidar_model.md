@@ -14,6 +14,8 @@ of $N_r$ beams (rings) fired $N_a$ times per revolution at evenly spaced azimuth
 | $e_{\max}$ | `max_elevation` [rad] | `max_elevation_deg` | 45° |
 | $r_{\min}$, $r_{\max}$ | `min_range`, `max_range` | same | 1 m, 100 m |
 | $\sigma_r$ | `range_noise_stddev` | `range_noise_stddev` | 0 m |
+| | `counterclockwise` | `counterclockwise` | false |
+| \(\alpha_0\) | `azimuth_offset` [rad] | `azimuth_offset_deg` | 180° |
 | | `intensity` | `intensity` | 60 |
 | | `num_threads` | `num_threads` | 8 |
 
@@ -37,18 +39,37 @@ e_k = e_{\min} + k\, \Delta e, \qquad \Delta e = \frac{e_{\max} - e_{\min}}{N_r 
 $i \in \lbrace 0, \dots, N_a - 1 \rbrace$ happens at the azimuth
 
 ```math
-\alpha_i = \frac{2\pi\, i}{N_a}.
+\alpha_i = \mathrm{wrap}_{[0, 2\pi)}\!\left(\alpha_0 + \frac{2\pi\, i}{N_a}\right).
 ```
 
-The unit direction of beam $(i, k)$ in the sensor frame is
+\(\alpha_0\) is `azimuth_offset`. The default is \(\pi\), so column 0, fired at time 0, points along
+\(-x\) (the back) and the last column stops just short of returning there. Azimuth 0 remains the
+sensor's \(+x\) axis: a beam aimed straight ahead is still reported as 0. Set
+`azimuth_offset_deg: 0` to start the sweep on \(+x\).
+
+The unit direction of beam $(i, k)$ in the sensor frame depends on `counterclockwise`. With the
+default, false, the head spins **clockwise seen from above**:
 
 ```math
-b_{i,k} = \begin{bmatrix} \cos e_k \cos\alpha_i \\ -\cos e_k \sin\alpha_i \\ \sin e_k \end{bmatrix}.
+b_{i,k} = \begin{bmatrix} \cos e_k \cos\alpha_i \\ -\cos e_k \sin\alpha_i \\ \sin e_k \end{bmatrix}
+= R_z(-\alpha_i)\begin{bmatrix} \cos e_k \\ 0 \\ \sin e_k \end{bmatrix}.
 ```
 
-The minus sign makes the head spin **clockwise seen from above**, like a Velodyne: azimuth 0 is
-the sensor's $+x$ axis and azimuth grows towards $-y$. The azimuth of any point $p$ of the cloud
-is therefore $\mathrm{atan2}(-p_y, p_x)$, wrapped to $[0, 2\pi)$.
+Azimuth 0 is the sensor's $+x$ axis and azimuth grows towards $-y$. That is a negative rotation
+about $+z$. The azimuth of a point $p$ is $\mathrm{atan2}(-p_y, p_x)$, wrapped to $[0, 2\pi)$.
+
+`counterclockwise: true` flips the sign of the $y$ component, so the same azimuth is
+$R_z(+\alpha_i)$: $+x$ turns toward $+y$, counterclockwise from above, and a point's azimuth is
+$\mathrm{atan2}(p_y, p_x)$.
+
+Velodyne and Ouster heads both spin clockwise, so the default matches them. Velodyne's own frame
+has $+y$ forward and azimuth 0 along $+y$; in the frame used here ($+x$ forward, $+y$ left,
+$+z$ up) that same clockwise spin is the formula above, which is also what the ROS Velodyne
+driver publishes. Ouster's sensor spins clockwise too, a negative rate about $+z$. Their lidar
+frame counts azimuth counterclockwise, so the encoder angle decreases as the scan proceeds, and
+a frame in their sensor frame starts at the connector ($-x$). With the default offset the simulated
+revolution starts there too. Velodyne's azimuth 0 is still forward; its ROS driver splits a scan
+at an optional `cut_angle`, and \(\pi\) puts that split on the back.
 
 All directions, azimuths and firing times are computed once in the constructor.
 

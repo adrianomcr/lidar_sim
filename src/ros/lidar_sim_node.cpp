@@ -21,6 +21,8 @@ LidarConfig readLidarConfig(const ros::NodeHandle& pnh) {
   config.min_range = getRequiredParam<double>(pnh, "min_range");
   config.max_range = getRequiredParam<double>(pnh, "max_range");
   config.range_noise_stddev = getRequiredParam<double>(pnh, "range_noise_stddev");
+  config.counterclockwise = getRequiredParam<bool>(pnh, "counterclockwise");
+  config.azimuth_offset = degToRad(getRequiredParam<double>(pnh, "azimuth_offset_deg"));
   config.intensity = static_cast<float>(getRequiredParam<double>(pnh, "intensity"));
   config.num_threads = getRequiredParam<int>(pnh, "num_threads");
   return config;

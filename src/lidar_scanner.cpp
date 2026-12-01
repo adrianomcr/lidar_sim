@@ -40,16 +40,27 @@ LidarScanner::LidarScanner(const LidarConfig& config)
   const double column_dt = scan_period / num_azimuth;
   ring_time_step_ = column_dt / num_rings;
   beam_directions_.resize(static_cast<std::size_t>(num_azimuth) * num_rings);
+  // Clockwise is Rz(-azimuth): +x turns toward -y. Counterclockwise is Rz(+azimuth).
+  const double yaw_sign = config_.counterclockwise ? 1.0 : -1.0;
+  // Column 0 fires at azimuth_offset. The default, pi, aims it along -x (the back).
+  const auto wrapTwoPi = [](double angle) {
+    const double turn = 2.0 * M_PI;
+    double wrapped = std::fmod(angle, turn);
+    if (wrapped < 0.0) {
+      wrapped += turn;
+    }
+    return wrapped;
+  };
   for (int i = 0; i < num_azimuth; ++i) {
-    const double azimuth = 2.0 * M_PI * i / num_azimuth;
+    const double azimuth = wrapTwoPi(config_.azimuth_offset + 2.0 * M_PI * i / num_azimuth);
     azimuths_[i] = static_cast<float>(azimuth);
     firing_times_[i] = column_dt * i;
     for (int ring = 0; ring < num_rings; ++ring) {
       const double elevation = config_.min_elevation + ring * elevation_step;
-      // Clockwise sweep: the azimuth grows towards the sensor's -y axis.
+      const double horizontal = std::cos(elevation);
       beam_directions_[i * num_rings + ring] =
-          Eigen::Vector3d(std::cos(elevation) * std::cos(azimuth),
-                          -std::cos(elevation) * std::sin(azimuth), std::sin(elevation));
+          Eigen::Vector3d(horizontal * std::cos(azimuth), yaw_sign * horizontal * std::sin(azimuth),
+                          std::sin(elevation));
     }
   }
 

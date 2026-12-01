@@ -110,6 +110,8 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | `max_elevation_deg` | double | 45 | Elevation of the last ring |
 | `min_range`, `max_range` | double | 1.0, 100.0 | Valid range interval [m], exclusive |
 | `range_noise_stddev` | double | 0.0 | Gaussian standard deviation added to each measured range [m]. 0 disables it |
+| `counterclockwise` | bool | false | Spin seen from above. False is clockwise, a negative rotation about \(+z\). True reverses it |
+| `azimuth_offset_deg` | double | 180 | Azimuth of the first firing. 0 is \(+x\) (forward), 180 is \(-x\) (the back). The value 0 still means forward |
 | `intensity` | double | 60.0 | Intensity of every return |
 | `num_threads` | int | 8 | Ray casting threads |
 | `initial_position` | double[3] | [0, 0, 2] | Sensor position before the first `lidar_odom_gt` message |

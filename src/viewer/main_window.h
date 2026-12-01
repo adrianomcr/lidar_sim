@@ -87,6 +87,8 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* min_range_ = nullptr;
   QDoubleSpinBox* max_range_ = nullptr;
   QDoubleSpinBox* range_noise_ = nullptr;
+  QCheckBox* counterclockwise_ = nullptr;
+  QDoubleSpinBox* azimuth_offset_ = nullptr;
   QDoubleSpinBox* intensity_ = nullptr;
   QSpinBox* num_threads_ = nullptr;
   QDoubleSpinBox* lidar_x_ = nullptr;

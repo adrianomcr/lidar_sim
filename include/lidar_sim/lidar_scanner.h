@@ -1,6 +1,7 @@
 #ifndef LIDAR_SIM_LIDAR_SCANNER_H
 #define LIDAR_SIM_LIDAR_SCANNER_H
 
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -21,6 +22,10 @@ struct LidarConfig {
   double min_range = 1.0;         ///< Hits closer than this are dropped [m].
   double max_range = 100.0;       ///< Hits farther than this are dropped [m].
   double range_noise_stddev = 0.0;  ///< Gaussian stddev on measured range [m]. 0 disables it.
+  /// Spin direction seen from above. False is clockwise, a negative rotation about +z.
+  bool counterclockwise = false;
+  /// Azimuth of the first firing [rad]. 0 is +x (forward), pi is -x (the back).
+  double azimuth_offset = M_PI;
   float intensity = 60.0f;        ///< Intensity assigned to every return.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
 };
@@ -38,7 +43,13 @@ struct LidarReturn {
   bool valid = false;
   Eigen::Vector3d point;  ///< Hit point in the sensor frame [m].
   float distance = 0.0f;  ///< Range to the hit [m].
-  float azimuth = 0.0f;   ///< Firing azimuth, clockwise from the sensor x axis, in [0, 2*pi) [rad].
+  /// Firing azimuth [rad], in [0, 2*pi), increasing in the spin direction.
+  ///
+  /// Zero is the sensor +x axis. In this frame x points forward, y to the left and z along the
+  /// spin axis, so 0 is the front and pi is the back (-x). The first column is fired at time 0
+  /// at `LidarConfig::azimuth_offset`, which defaults to pi, so the sweep starts on the back and
+  /// ends as it returns there. A beam aimed straight ahead still has azimuth 0.
+  float azimuth = 0.0f;
   float intensity = 0.0f;
   std::uint16_t ring = 0;  ///< Beam index, 0 is the lowest beam.
   double time = 0.0;       ///< Firing time of this beam, from the start of the revolution [s].
@@ -46,8 +57,9 @@ struct LidarReturn {
 
 /// Simulates full LiDAR revolutions by casting one ray per beam and firing against a World.
 ///
-/// The beams sweep clockwise when seen from above, like a Velodyne sensor. Returns are ordered by
-/// azimuth step first and ring second: index = azimuth_step * num_rings + ring.
+/// By default the beams sweep clockwise when seen from above, a negative rotation about +z.
+/// `LidarConfig::counterclockwise` reverses that. Returns are ordered by azimuth step first and
+/// ring second: index = azimuth_step * num_rings + ring.
 class LidarScanner {
  public:
   /// @throws std::invalid_argument if the configuration is inconsistent.
