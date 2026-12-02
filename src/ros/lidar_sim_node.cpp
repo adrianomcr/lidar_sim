@@ -95,7 +95,7 @@ LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
   ROS_INFO("Point time format is %s", params_.point_time.c_str());
 
   // The ray cast does not spin, so poses for the next revolution arrive while it runs.
-  // 200 messages is 4 s at the default 50 Hz motion rate.
+  // 200 messages is about 1.7 s at the default 120 Hz motion rate.
   odometry_sub_ = nh.subscribe("lidar_odom_gt", 200, &LidarSimNode::odometryCallback, this);
   cloud_pub_ = nh.advertise<sensor_msgs::PointCloud2>("velodyne_points", 1);
 }

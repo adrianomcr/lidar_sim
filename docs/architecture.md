@@ -182,7 +182,7 @@ flowchart LR
   lidar -- "velodyne_points, TF world to tf_child_frame" --> rviz
 ```
 
-1. The motion node integrates its model at 50 Hz and publishes the LiDAR pose on `lidar_odom_gt`.
+1. The motion node integrates its model at 120 Hz and publishes the LiDAR pose on `lidar_odom_gt`.
 2. `sim_lidar` buffers those poses. Each revolution it waits out the scan period, interpolates a
    pose for every azimuth column, and casts the rays from those poses. Points are published in
    the sensor frame of their own firing. The `world -> tf_child_frame` transform is the pose at

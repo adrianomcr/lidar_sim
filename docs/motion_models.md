@@ -29,7 +29,7 @@ x_{k+1} &= x_k + v_k\, \Delta t
 The last line is the quaternion kinematics $\dot q = \frac{1}{2}\thinspace q \otimes (0, \omega)$ for
 body-frame rates, followed by a renormalization that keeps $q$ a unit quaternion. The position
 uses the velocity from before the step. These are first-order schemes, accurate enough at the
-default 50 Hz for the smooth motions simulated here.
+default 120 Hz for the smooth motions simulated here.
 
 ## IMU model
 
@@ -64,8 +64,8 @@ v_r(t) = \rho\,\Omega\left(-\sin(\Omega t)\, u_1 + \cos(\Omega t)\, u_2\right).
 ```
 
 The axes are normalized when the trajectory is built, and it throws if the normal is zero or the
-axes are not orthogonal. With the defaults ($c = (-12, 0, 7)$, $\rho = 6$, $v = 2.4$ m/s,
-$n = \hat x$) the circle is vertical, in the plane $x = -12$. Then $\Omega = 0.4$ rad/s, the
+axes are not orthogonal. With the defaults ($c = (0, 0, 6)$, $\rho = 6$, $v = 2.4$ m/s,
+$n = \hat z$) the circle is horizontal, at height $z = 6$. Then $\Omega = 0.4$ rad/s, the
 period is 15.7 s and the speed is 2.4 m/s.
 
 ### Tracking law

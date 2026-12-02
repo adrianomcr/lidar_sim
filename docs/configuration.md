@@ -170,29 +170,29 @@ The sensor itself is not in this section. A key of the model file left here, suc
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `world_frame`, `lidar_frame` | string | `world`, `lidar` | Frames of the published messages |
-| `update_rate` | double | 50.0 | Simulation and publication rate [Hz] |
+| `update_rate` | double | 120.0 | Simulation and publication rate [Hz] |
 | `gravity` | double | 9.81 | [m/s²] |
 | `start_delay` | double | 10.0 | Time the body waits before tracking [s] |
-| `initial_position` | double[3] | [0, 20, 4] | [m] |
+| `initial_position` | double[3] | [6, 6, 1] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Constant body orientation |
 | `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the body |
-| `trajectory/center` | double[3] | [−12, 0, 7] | Circle center [m] |
+| `trajectory/center` | double[3] | [0, 0, 6] | Circle center [m] |
 | `trajectory/radius` | double | 6.0 | [m] |
 | `trajectory/linear_speed` | double | 2.4 | Tangential speed [m/s]. Angular speed is this divided by the radius |
-| `trajectory/normal` | double[3] | [1, 0, 0] | Plane normal. `[0, 0, 1]` is parallel to the xy plane |
-
-An older file that still has `angular_speed`, `first_axis` and `second_axis` loads as well. The tangential speed is `angular_speed * radius`, and the normal is the cross product of the two axes. Saving the file from the viewer writes `linear_speed` and `normal`.
+| `trajectory/normal` | double[3] | [0, 0, 1] | Plane normal. `[0, 0, 1]` is parallel to the xy plane |
 | `tracking/position_gain` | double | 0.2 | $k_p$ [1/s] |
 | `tracking/velocity_gain` | double | 0.4 | $k_v$ [1/s] |
 | `lidar_marker/scale` | double[3] | [0.8, 0.8, 0.35] | Size of the LiDAR marker [m] |
 | `lidar_marker/color` | double[4] | [0.3, 0.3, 1.0, 0.5] | RGBA |
+
+An older file that still has `angular_speed`, `first_axis` and `second_axis` loads as well. The tangential speed is `angular_speed * radius`, and the normal is the cross product of the two axes. Saving the file from the viewer writes `linear_speed` and `normal`.
 
 ### `sim_drone`
 
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `world_frame`, `lidar_frame`, `drone_frame` | string | `world`, `lidar`, `drone` | Frames of the published messages |
-| `update_rate` | double | 50.0 | Simulation and publication rate [Hz] |
+| `update_rate` | double | 120.0 | Simulation and publication rate [Hz] |
 | `gravity` | double | 9.81 | [m/s²] |
 | `drag_coefficient` | double | 0.1 | Linear drag per unit mass $c_d$ [1/s] |
 | `hover_duration` | double | 10.0 | Hover time before the mission [s] |

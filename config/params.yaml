@@ -45,7 +45,7 @@ sim_motion:
 
   # Circle in the plane through `center` with this normal. [0, 0, 1] is parallel to xy.
   # Angular speed [rad/s] = linear_speed / radius, right-handed about the normal.
-  # The default normal is +x, so this circle is vertical, in the plane x = -12.
+  # The default normal is +z, so this circle is horizontal, at height z = 6.
   trajectory:
     center: [0.0, 0.0, 6.0]
     radius: 6.0
