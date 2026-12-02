@@ -1,6 +1,6 @@
 # lidar_sim
 
-Simulation of a LiDAR based on geometric primitives. Below an example for the Velodyne VLP16 configuration.
+Simulation of a LiDAR based on geometric primitives. Below an example for a Lidar with 64 rings and 1024 azimuth steps.
 
 ![image](.images/example.png)
 
