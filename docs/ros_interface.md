@@ -13,7 +13,7 @@ Simulates the LiDAR against the world file.
 
 | Direction | Topic | Type | Notes |
 | --- | --- | --- | --- |
-| Subscribes | `lidar_odom_gt` | `nav_msgs/Odometry` | Sensor pose in `world_frame`. Only the pose is used; the latest message wins. |
+| Subscribes | `lidar_odom_gt` | `nav_msgs/Odometry` | Sensor pose in `world_frame`. Poses are buffered over the revolution and interpolated per column. Twist is ignored. |
 | Publishes | `velodyne_points` | `sensor_msgs/PointCloud2` | One cloud per revolution at `scan_rate`, in `lidar_frame`. The timestamp field follows `point_time` ([format](lidar_model.md#point-cloud-format)) |
 | Publishes | `/tf` | `world_frame -> tf_child_frame` | Ground-truth pose of the scan. `tf_child_frame` defaults to `lidar_frame` |
 
@@ -63,7 +63,10 @@ flowchart LR
 ```
 
 - The ground-truth transform is broadcast by `sim_lidar`, not by the motion node, at the scan
-  rate and with the exact pose used for the scan. Its child frame is `tf_child_frame`.
+  rate. Its pose is the sensor at the start of the revolution and its stamp is that start time,
+  matching the cloud stamp. A point with `time` $\tau$ was measured at `stamp + τ`, in the
+  sensor frame at that instant, so the whole cloud placed by this one transform still carries
+  the motion skew. The child frame is `tf_child_frame`.
 - By default that child is `lidar`, the same frame as the cloud, so RViz can place
   `velodyne_points` in `world`.
 - A SLAM that publishes `odom -> lidar` needs the ground truth on a different child. Set

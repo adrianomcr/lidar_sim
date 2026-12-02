@@ -1,7 +1,9 @@
 #ifndef LIDAR_SIM_LIDAR_SCANNER_H
 #define LIDAR_SIM_LIDAR_SCANNER_H
 
+#include <cmath>
 #include <cstdint>
+#include <random>
 #include <vector>
 
 #include <Eigen/Geometry>
@@ -19,8 +21,23 @@ struct LidarConfig {
   double max_elevation = 0.0;     ///< Elevation of the last ring [rad].
   double min_range = 1.0;         ///< Hits closer than this are dropped [m].
   double max_range = 100.0;       ///< Hits farther than this are dropped [m].
+  double range_noise_stddev = 0.0;  ///< Gaussian stddev on measured range [m]. 0 disables it.
+  /// Spin direction seen from above. False is clockwise, a negative rotation about +z.
+  bool counterclockwise = false;
+  /// Azimuth of the first firing [rad]. 0 is +x (forward), pi is -x (the back).
+  double azimuth_offset = M_PI;
+  /// When set, every beam is cast from the pose at time 0 and every point time is 0.
+  bool disable_skew = false;
   float intensity = 60.0f;        ///< Intensity assigned to every return.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
+};
+
+/// Sensor pose in the world at one instant of a revolution.
+/// `time` is seconds after the start of that revolution. `orientation` rotates sensor to world.
+struct TimedPose {
+  double time = 0.0;
+  Eigen::Vector3d position = Eigen::Vector3d::Zero();
+  Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
 };
 
 /// One firing of one beam. Geometric fields are only meaningful when `valid` is true.
@@ -28,7 +45,13 @@ struct LidarReturn {
   bool valid = false;
   Eigen::Vector3d point;  ///< Hit point in the sensor frame [m].
   float distance = 0.0f;  ///< Range to the hit [m].
-  float azimuth = 0.0f;   ///< Firing azimuth, clockwise from the sensor x axis, in [0, 2*pi) [rad].
+  /// Firing azimuth [rad], in [0, 2*pi), increasing in the spin direction.
+  ///
+  /// Zero is the sensor +x axis. In this frame x points forward, y to the left and z along the
+  /// spin axis, so 0 is the front and pi is the back (-x). The first column is fired at time 0
+  /// at `LidarConfig::azimuth_offset`, which defaults to pi, so the sweep starts on the back and
+  /// ends as it returns there. A beam aimed straight ahead still has azimuth 0.
+  float azimuth = 0.0f;
   float intensity = 0.0f;
   std::uint16_t ring = 0;  ///< Beam index, 0 is the lowest beam.
   double time = 0.0;       ///< Firing time of this beam, from the start of the revolution [s].
@@ -36,8 +59,9 @@ struct LidarReturn {
 
 /// Simulates full LiDAR revolutions by casting one ray per beam and firing against a World.
 ///
-/// The beams sweep clockwise when seen from above, like a Velodyne sensor. Returns are ordered by
-/// azimuth step first and ring second: index = azimuth_step * num_rings + ring.
+/// By default the beams sweep clockwise when seen from above, a negative rotation about +z.
+/// `LidarConfig::counterclockwise` reverses that. Returns are ordered by azimuth step first and
+/// ring second: index = azimuth_step * num_rings + ring.
 class LidarScanner {
  public:
   /// @throws std::invalid_argument if the configuration is inconsistent.
@@ -50,14 +74,45 @@ class LidarScanner {
   void scan(const World& world, const Eigen::Vector3d& position,
             const Eigen::Quaterniond& orientation, std::vector<LidarReturn>& returns) const;
 
+  /// Simulates one revolution whose pose changes with time.
+  ///
+  /// `poses` are samples of the sensor pose over this revolution, ordered by non-decreasing
+  /// `time` (seconds from the start). Each column is cast from the pose interpolated at its
+  /// firing time: position is linear, orientation is a slerp. Times before the first sample and
+  /// after the last sample hold that endpoint, so a beam is never cast from a pose the caller
+  /// did not record. One sample, or `LidarConfig::disable_skew`, casts the whole revolution
+  /// from the pose at time 0.
+  ///
+  /// Each return is the hit in the sensor frame at that firing, `distance * beam`. The poses
+  /// are not baked into the coordinates: reading every point as if it belonged to the pose at
+  /// time 0 is the motion skew. A deskew rebuilds the world hit as
+  /// `x(time) + R(time) * point` and expresses it in one frame.
+  /// @throws std::invalid_argument if `poses` is empty or not ordered by time.
+  void scan(const World& world, const std::vector<TimedPose>& poses,
+            std::vector<LidarReturn>& returns) const;
+
   const LidarConfig& config() const { return config_; }
 
  private:
+  /// Sensor pose used to cast one azimuth column.
+  struct ColumnFrame {
+    Eigen::Vector3d world_origin = Eigen::Vector3d::Zero();
+    Eigen::Matrix3d world_rotation = Eigen::Matrix3d::Identity();  ///< Firing sensor to world.
+  };
+
+  void permuteRangeNoise() const;
+
   void scanRings(const World& world, const Eigen::Vector3d& position,
                  const Eigen::Matrix3d& rotation, int first_ring, int last_ring,
                  std::vector<LidarReturn>& returns) const;
 
+  void scanMovingRings(const World& world, const std::vector<ColumnFrame>& columns,
+                       int first_ring, int last_ring, std::vector<LidarReturn>& returns) const;
+
   LidarConfig config_;
+  /// One Gaussian sample per beam, drawn at construction. Each scan shuffles it.
+  mutable std::vector<double> range_noise_;
+  mutable std::mt19937 range_noise_rng_;
   std::vector<Eigen::Vector3d> beam_directions_;  ///< Unit beam directions in the sensor frame.
   std::vector<float> azimuths_;                   ///< Azimuth of each azimuth step.
   std::vector<double> firing_times_;              ///< Time of ring 0 at each azimuth step [s].

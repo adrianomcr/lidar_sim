@@ -103,6 +103,8 @@ void SimulationSession::start(const SimulationConfig& config, MotionMode mode,
   drone_ = std::move(drone);
   circle_ = std::move(circle);
   sim_time_ = 0.0;
+  window_start_ = 0.0;
+  window_poses_.clear();
   trail_.clear();
   returns_.clear();
   scans_.clear();
@@ -174,6 +176,7 @@ int SimulationSession::validPoints() const {
 void SimulationSession::threadMain() {
   try {
     scan();
+    beginScanWindow();
   } catch (const std::exception& e) {
     setError(e.what());
   }
@@ -191,10 +194,12 @@ void SimulationSession::threadMain() {
         sim_time_ = 0.0;
         trail_.clear();
         scans_.clear();
+        window_poses_.clear();
         next_scan = 1.0 / std::max(config_.lidar.scan_rate, 1e-6);
         sim_anchor = 0.0;
         wall_anchor = Clock::now();
         scan();
+        beginScanWindow();
       } catch (const std::exception& e) {
         setError(e.what());
         playing_ = false;
@@ -227,10 +232,12 @@ void SimulationSession::threadMain() {
         sim_time_ += step;
         advanced += step;
         stepMotion(step);
+        recordScanPose();
       }
       publishLines();
       if (sim_time_ + 1e-9 >= next_scan) {
         scan();
+        beginScanWindow();
         next_scan += scan_period;
       }
     } catch (const std::exception& e) {
@@ -268,6 +275,24 @@ void SimulationSession::stepMotion(double dt) {
     drone_->step(sim_time_, dt);
   }
   rememberTrail(sensorPosition());
+}
+
+void SimulationSession::beginScanWindow() {
+  window_start_ = sim_time_;
+  window_poses_.clear();
+  recordScanPose();
+}
+
+void SimulationSession::recordScanPose() {
+  TimedPose sample;
+  sample.time = sim_time_ - window_start_;
+  sample.position = sensorPosition();
+  sample.orientation = sensorOrientation().normalized();
+  if (!window_poses_.empty() && sample.time <= window_poses_.back().time + 1e-12) {
+    window_poses_.back() = sample;
+    return;
+  }
+  window_poses_.push_back(sample);
 }
 
 void SimulationSession::rememberTrail(const Eigen::Vector3d& position) {
@@ -391,11 +416,22 @@ void SimulationSession::scan() {
   const auto started = std::chrono::steady_clock::now();
   const Eigen::Vector3d position = sensorPosition();
   const Eigen::Quaterniond orientation = sensorOrientation().normalized();
-  scanner_->scan(*world_, position, orientation, returns_);
+  // The cloud is drawn with the pose from the start of the revolution. With skew enabled, points
+  // stay in their firing frames, so that placement shows the smear. disable_skew casts every
+  // beam from that same start pose.
+  Eigen::Vector3d cloud_position = position;
+  Eigen::Quaterniond cloud_orientation = orientation;
+  if (window_poses_.size() >= 2) {
+    scanner_->scan(*world_, window_poses_, returns_);
+    cloud_position = window_poses_.front().position;
+    cloud_orientation = window_poses_.front().orientation.normalized();
+  } else {
+    scanner_->scan(*world_, position, orientation, returns_);
+  }
   const double scan_ms =
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 
-  storeScan(position, orientation);
+  storeScan(cloud_position, cloud_orientation);
   std::vector<float> points;
   int count = 0;
   composePoints(points, count);

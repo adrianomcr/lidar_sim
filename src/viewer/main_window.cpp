@@ -210,6 +210,22 @@ void MainWindow::buildUi() {
   max_elevation_ = addDouble(lidar_form, "Max elevation", -89.0, 89.0, " deg");
   min_range_ = addDouble(lidar_form, "Min range", 0.0, 10000.0, " m");
   max_range_ = addDouble(lidar_form, "Max range", 0.1, 10000.0, " m");
+  range_noise_ = addDouble(lidar_form, "Range noise", 0.0, 100.0, " m");
+  range_noise_->setSingleStep(0.01);
+  counterclockwise_ = new QCheckBox("Counterclockwise", lidar_box);
+  counterclockwise_->setToolTip(
+      "Spin seen from above. Unchecked is clockwise, a negative rotation about +z.");
+  azimuth_offset_ = addDouble(lidar_form, "Azimuth offset", -360.0, 360.0, " deg");
+  azimuth_offset_->setSingleStep(1.0);
+  azimuth_offset_->setToolTip("Azimuth of the first firing. 0 is +x (forward), 180 is -x (the back).");
+  disable_skew_ = new QCheckBox("Disable skew", lidar_box);
+  disable_skew_->setToolTip(
+      "Cast every beam from the pose at the start of the revolution. The scan still waits until "
+      "the period ends.");
+  lidar_form->addRow(disable_skew_);
+  QObject::connect(disable_skew_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
+  lidar_form->addRow(counterclockwise_);
+  QObject::connect(counterclockwise_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
@@ -474,6 +490,10 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(max_elevation_, config.lidar.max_elevation_deg);
   set(min_range_, config.lidar.min_range);
   set(max_range_, config.lidar.max_range);
+  set(range_noise_, config.lidar.range_noise_stddev);
+  counterclockwise_->setChecked(config.lidar.counterclockwise);
+  set(azimuth_offset_, config.lidar.azimuth_offset_deg);
+  disable_skew_->setChecked(config.lidar.disable_skew);
   set(intensity_, config.lidar.intensity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
@@ -527,6 +547,10 @@ SimulationConfig MainWindow::readForm() const {
   config.lidar.max_elevation_deg = max_elevation_->value();
   config.lidar.min_range = min_range_->value();
   config.lidar.max_range = max_range_->value();
+  config.lidar.range_noise_stddev = range_noise_->value();
+  config.lidar.counterclockwise = counterclockwise_->isChecked();
+  config.lidar.azimuth_offset_deg = azimuth_offset_->value();
+  config.lidar.disable_skew = disable_skew_->isChecked();
   config.lidar.intensity = intensity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);
@@ -819,17 +843,17 @@ void MainWindow::onTick() {
     mode = "drone";
   }
   const QString state = session_.playing() ? "Playing" : "Paused";
-  QString text = QString("%1 | %2 | t = %3 s | %4 points | scan %5 ms | %6 objects")
+  const double period_ms = 1000.0 / std::max(loaded_config_.lidar.scan_rate, 1e-6);
+  QString text = QString("%1 | %2 | t = %3 s | %4 points | compute %5 / %6 ms | %7 objects")
                      .arg(state)
                      .arg(mode)
                      .arg(snap.sim_time, 0, 'f', 2)
                      .arg(snap.valid_points)
                      .arg(snap.scan_ms, 0, 'f', 0)
+                     .arg(period_ms, 0, 'f', 0)
                      .arg(static_cast<qulonglong>(object_count_));
-  const double period_ms = 1000.0 / std::max(loaded_config_.lidar.scan_rate, 1e-6);
   if (snap.scan_ms > period_ms && snap.valid_points > 0) {
-    text += QString(" | slower than the %1 ms period; lower azimuth steps for a faster view")
-                .arg(period_ms, 0, 'f', 0);
+    text += " | compute exceeds the scan period";
   }
   play_button_->setEnabled(!session_.playing());
   pause_button_->setEnabled(session_.playing());
