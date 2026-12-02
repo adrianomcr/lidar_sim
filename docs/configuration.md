@@ -233,12 +233,12 @@ It is a smoke test for a machine without a display.
 | --- | --- | --- |
 | `world` | `$(find lidar_sim)/config/worlds/hangar_airplane.yaml` | World file given to `sim_lidar` |
 | `params` | `$(find lidar_sim)/config/params.yaml` | Parameter file |
-| `motion` | `sim_drone` | Motion node: `sim_drone` or `sim_motion` |
+| `motion` | `sim_motion` | Motion node: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
 
 ```bash
-roslaunch lidar_sim example.launch                              # drone, example hangar, RViz
-roslaunch lidar_sim example.launch motion:=sim_motion rviz:=false
+roslaunch lidar_sim example.launch                              # circle, example hangar, RViz
+roslaunch lidar_sim example.launch motion:=sim_drone rviz:=false
 roslaunch lidar_sim example.launch world:=$(rospack find lidar_sim)/config/worlds/hangar_helicopter.yaml
 roslaunch lidar_sim example.launch world:=/path/to/my_world.yaml params:=/path/to/my_params.yaml
 ```

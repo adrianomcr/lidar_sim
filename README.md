@@ -19,7 +19,7 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml` and `config/worlds/hangar_airplane.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. Browse picks another world file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml` and `config/worlds/room_primitives.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. Browse picks another world file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
 ./build/lidar_sim_viewer --world my_world.yaml --params my_params.yaml
@@ -94,10 +94,10 @@ Launch arguments:
 | --- | --- | --- |
 | `world` | `config/worlds/hangar_airplane.yaml` | Scene seen by the LiDAR |
 | `params` | `config/params.yaml` | Parameters of all nodes |
-| `motion` | `sim_drone` | Node that moves the LiDAR: `sim_drone` or `sim_motion` |
+| `motion` | `sim_motion` | Node that moves the LiDAR: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
 
-For example, `roslaunch lidar_sim example.launch motion:=sim_motion rviz:=false`.
+For example, `roslaunch lidar_sim example.launch motion:=sim_drone rviz:=false`.
 
 ### Nodes
 

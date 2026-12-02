@@ -238,7 +238,7 @@ void MainWindow::buildUi() {
   motion_mode_->addItem("Static pose", static_cast<int>(MotionMode::Static));
   motion_mode_->addItem("Circle", static_cast<int>(MotionMode::Circle));
   motion_mode_->addItem("Drone", static_cast<int>(MotionMode::Drone));
-  motion_mode_->setCurrentIndex(2);
+  motion_mode_->setCurrentIndex(1);
   auto* mode_row = new QHBoxLayout();
   mode_row->addWidget(new QLabel("Motion", panel));
   mode_row->addWidget(motion_mode_, 1);
@@ -316,7 +316,7 @@ void MainWindow::buildUi() {
   waypoint_buttons->addWidget(remove_waypoint);
   drone_layout->addLayout(waypoint_buttons);
   stack->addWidget(drone_page);
-  stack->setCurrentIndex(2);
+  stack->setCurrentIndex(1);
   panel_layout->addWidget(stack);
   panel_layout->addStretch(1);
 

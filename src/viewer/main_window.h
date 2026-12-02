@@ -148,7 +148,7 @@ class MainWindow : public QMainWindow {
   SimulationSession session_;
   Eigen::Vector3d bounds_min_ = Eigen::Vector3d::Zero();
   Eigen::Vector3d bounds_max_ = Eigen::Vector3d::Ones();
-  MotionMode running_mode_ = MotionMode::Drone;
+  MotionMode running_mode_ = MotionMode::Circle;
   std::size_t object_count_ = 0;
   std::uint64_t point_revision_ = 0;
   std::uint64_t line_revision_ = 0;

@@ -32,7 +32,7 @@ void printHelp() {
   std::cout
       << "Usage: lidar_sim_viewer [--world file] [--params file] [--check] [--snapshot file]\n"
       << "\n"
-      << "  --world file      World YAML. Default: config/worlds/hangar_airplane.yaml\n"
+      << "  --world file      World YAML. Default: config/worlds/room_primitives.yaml\n"
       << "  --params file     Parameter YAML. Default: config/params.yaml\n"
       << "  --check           Load both files, tessellate the world, compute one scan and exit\n"
       << "  --snapshot file   Save a PNG of the first view and exit\n"
