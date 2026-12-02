@@ -1,0 +1,15 @@
+# Ouster OS0-64 (Rev7), uniform beam spacing, 1024 x 10 Hz mode.
+# Datasheet: vertical FOV 90.8 deg (+45.4 to -45.4), range 75 m at 80 % reflectivity (35 m at
+# 10 %), minimum range 0.5 m by default, precision 0.8 to 4 cm (1 sigma).
+# Other modes: 512 or 2048 columns (num_azimuth_steps), 20 Hz (scan_rate).
+name: Ouster OS0-64
+scan_rate: 10.0
+num_azimuth_steps: 1024
+num_rings: 64
+min_elevation_deg: -45.4
+max_elevation_deg: 45.4
+min_range: 0.5
+max_range: 75.0
+range_noise_stddev: 0.01
+counterclockwise: false     # clockwise seen from above
+azimuth_offset_deg: 180.0   # first column fired towards -x, the connector side

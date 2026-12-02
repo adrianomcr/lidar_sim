@@ -19,6 +19,9 @@ struct LidarConfig {
   int num_rings = 16;             ///< Number of beams stacked in elevation.
   double min_elevation = 0.0;     ///< Elevation of ring 0 [rad].
   double max_elevation = 0.0;     ///< Elevation of the last ring [rad].
+  /// Elevation of each ring [rad], non-decreasing, ring 0 first. When not empty it replaces the
+  /// evenly spaced rings: num_rings, min_elevation and max_elevation are then ignored.
+  std::vector<double> elevations;
   double min_range = 1.0;         ///< Hits closer than this are dropped [m].
   double max_range = 100.0;       ///< Hits farther than this are dropped [m].
   double range_noise_stddev = 0.0;  ///< Gaussian stddev on measured range [m]. 0 disables it.

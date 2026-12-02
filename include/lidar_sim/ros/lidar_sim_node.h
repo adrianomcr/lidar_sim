@@ -25,11 +25,11 @@ namespace lidar_sim {
 /// the ground-truth transform `world_frame` -> `tf_child_frame`. The cloud stays in
 /// `lidar_frame`. Each point is in the sensor frame at its firing, and the transform is the
 /// pose at the start of that revolution.
-/// Parameters are the `sim_lidar` section of config/params.yaml plus `world_file`, read from the
-/// private namespace.
+/// Parameters are the `sim_lidar` section of config/params.yaml plus `lidar_file` (a LiDAR model
+/// in config/lidars/) and `world_file`, read from the private namespace.
 class LidarSimNode {
  public:
-  /// @throws std::runtime_error on missing parameters or an invalid world file.
+  /// @throws std::runtime_error on missing parameters or an invalid model or world file.
   LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh);
 
   /// Blocks until ROS shuts down.
@@ -49,6 +49,8 @@ class LidarSimNode {
   void trimPoseHistory(const ros::Time& start);
 
   SimulationConfig::Lidar params_;
+  std::string lidar_file_;
+  LidarModel model_;
   std::string world_file_;
   World world_;
   LidarScanner scanner_;

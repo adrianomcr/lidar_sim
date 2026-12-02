@@ -2,6 +2,9 @@
   <!-- Scene seen by the LiDAR (any file in config/worlds) and runtime parameters of every node. -->
   <arg name="world" default="$(find lidar_sim)/config/worlds/hangar_airplane.yaml"/>
   <arg name="params" default="$(find lidar_sim)/config/params.yaml"/>
+  <!-- LiDAR model: `lidar` names a file of config/lidars. `lidar_file` takes any model file. -->
+  <arg name="lidar" default="ouster_os0_64"/>
+  <arg name="lidar_file" default="$(find lidar_sim)/config/lidars/$(arg lidar).yaml"/>
   <!-- Node that moves the LiDAR: sim_motion (circle) or sim_drone (waypoint mission). -->
   <arg name="motion" default="sim_motion"/>
   <arg name="rviz" default="true"/>
@@ -10,6 +13,7 @@
   <rosparam command="load" file="$(arg params)"/>
 
   <node pkg="lidar_sim" type="sim_lidar" name="sim_lidar" output="screen">
+    <param name="lidar_file" value="$(arg lidar_file)"/>
     <param name="world_file" value="$(arg world)"/>
   </node>
 

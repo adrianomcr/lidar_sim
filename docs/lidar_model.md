@@ -5,28 +5,36 @@ of $N_r$ beams (rings) fired $N_a$ times per revolution at evenly spaced azimuth
 
 ## Parameters
 
-| Symbol | `LidarConfig` field | Parameter in `params.yaml` | Default |
-| --- | --- | --- | --- |
-| $f$ | `scan_rate` | `scan_rate` | 10 Hz |
-| $N_a$ | `num_azimuth_steps` | `num_azimuth_steps` | 1024 (0.35°) |
-| $N_r$ | `num_rings` | `num_rings` | 64 |
-| $e_{\min}$ | `min_elevation` [rad] | `min_elevation_deg` | −45° |
-| $e_{\max}$ | `max_elevation` [rad] | `max_elevation_deg` | 45° |
-| $r_{\min}$, $r_{\max}$ | `min_range`, `max_range` | same | 1 m, 100 m |
-| $\sigma_r$ | `range_noise_stddev` | `range_noise_stddev` | 0 m |
-| | `counterclockwise` | `counterclockwise` | false |
-| \(\alpha_0\) | `azimuth_offset` [rad] | `azimuth_offset_deg` | 180° |
-| | `disable_skew` | `disable_skew` | false |
-| | `intensity` | `intensity` | 60 |
-| | `num_threads` | `num_threads` | 8 |
+The sensor is described by a LiDAR model file in `config/lidars/`; the settings that do not
+depend on the sensor are in the `sim_lidar` block of `params.yaml`
+([Configuration](configuration.md#lidar-model-files)).
+`SimulationConfig::Lidar::scannerConfig(model)` merges the two into one `LidarConfig`. The last
+column is the default model, `ouster_os0_64.yaml`, and the shipped `params.yaml`.
 
-The shipped example uses 1024 azimuth steps and 64 rings from −45° to +45°. The original
-simulator used 16 rings from −22.5° to 19.6875°, spaced by 2.8125°. A real Velodyne VLP-16
-has 16 rings from −15° to +15° (2° spacing); set `num_rings: 16`, `min_elevation_deg: -15` and
-`max_elevation_deg: 15` to match it.
+| Symbol | `LidarConfig` field | Key | File | Default |
+| --- | --- | --- | --- | --- |
+| $f$ | `scan_rate` | `scan_rate` | model | 10 Hz |
+| $N_a$ | `num_azimuth_steps` | `num_azimuth_steps` | model | 1024 (0.35°) |
+| $N_r$ | `num_rings` | `num_rings` | model | 64 |
+| $e_{\min}$ | `min_elevation` [rad] | `min_elevation_deg` | model | −45.4° |
+| $e_{\max}$ | `max_elevation` [rad] | `max_elevation_deg` | model | 45.4° |
+| $e_k$ | `elevations` [rad] | `elevations_deg` | model | empty: evenly spaced |
+| $r_{\min}$, $r_{\max}$ | `min_range`, `max_range` | same | model | 0.5 m, 75 m |
+| $\sigma_r$ | `range_noise_stddev` | `range_noise_stddev` | model | 0.01 m |
+| | `counterclockwise` | `counterclockwise` | model | false |
+| \(\alpha_0\) | `azimuth_offset` [rad] | `azimuth_offset_deg` | model | 180° |
+| | `disable_skew` | `disable_skew` | params | false |
+| | `intensity` | `intensity` | params | 60 |
+| | `num_threads` | `num_threads` | params | 8 |
+
+The other models in `config/lidars/` reproduce the Ouster OS0, OS1, OS2 and OSDome and the
+Velodyne VLP-16, VLP-32C, HDL-32E and HDL-64E from their datasheets (list in the
+[README](../README.md#lidar-models-configlidars)). The original simulator used 16 rings from
+−22.5° to 19.6875°, spaced by 2.8125°.
 
 The constructor rejects inconsistent values (non-positive rate, fewer than one ring or step,
-$e_{\max} < e_{\min}$, $r_{\max} \le r_{\min}$) and clamps `num_threads` to $[1, N_r]$.
+$e_{\max} < e_{\min}$, an unsorted `elevations` table, an elevation outside $\pm 90°$,
+$r_{\max} \le r_{\min}$, negative noise) and clamps `num_threads` to $[1, N_r]$.
 
 ## Beam geometry
 
@@ -36,7 +44,10 @@ Ring $k \in \lbrace 0, \dots, N_r - 1 \rbrace$ points at the elevation
 e_k = e_{\min} + k\, \Delta e, \qquad \Delta e = \frac{e_{\max} - e_{\min}}{N_r - 1}
 ```
 
-($\Delta e = 0$ for a single ring), so ring 0 is the lowest beam. Firing
+($\Delta e = 0$ for a single ring), so ring 0 is the lowest beam. When `elevations` is not
+empty, $e_k$ is its entry $k$ instead: $N_r$ is the table size and $e_{\min}$, $e_{\max}$ its
+first and last entries. Real sensors whose beams are not evenly spaced (the OSDome, the
+VLP-32C) use this table. Firing
 $i \in \lbrace 0, \dots, N_a - 1 \rbrace$ happens at the azimuth
 
 ```math

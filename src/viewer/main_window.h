@@ -19,6 +19,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSlider;
@@ -30,13 +31,14 @@ namespace lidar_sim {
 
 class SceneView;
 
-/// Desktop front end: edit params.yaml, choose a world file, and watch the scan.
+/// Desktop front end: edit params.yaml, choose a world file and a LiDAR model, and watch the scan.
 class MainWindow : public QMainWindow {
  public:
   explicit MainWindow();
   ~MainWindow() override;
 
-  void loadFiles(const QString& world_path, const QString& params_path);
+  /// The LiDAR list offers every model file in the folder of `lidar_path`.
+  void loadFiles(const QString& world_path, const QString& lidar_path, const QString& params_path);
   std::uint64_t scanRevision() const;
   int validPoints() const;
   QImage grabView();
@@ -50,13 +52,23 @@ class MainWindow : public QMainWindow {
   void addVector(QFormLayout* form, const QString& label, QDoubleSpinBox*& x, QDoubleSpinBox*& y,
                  QDoubleSpinBox*& z, double minimum, double maximum, const QString& suffix);
   void browseWorld();
+  void browseLidar();
   void browseParams();
   void fillForm(const SimulationConfig& config);
+  void fillModel(const LidarModel& model);
   SimulationConfig readForm() const;
+  LidarModel readModel() const;
   MotionMode currentMode() const;
-  void validate(const SimulationConfig& config) const;
+  void validate(const SimulationConfig& config, const LidarModel& model) const;
   void applyWithWorld(const std::shared_ptr<const World>& world);
   void reloadWorld();
+  /// Lists the model files of `directory` in the LiDAR box, plus `selected` if it is elsewhere.
+  void listLidarModels(const QString& directory, const QString& selected);
+  /// Selects `path` in the LiDAR box, adding it when it is not listed. Does not load it.
+  void selectLidarPath(const QString& path);
+  QString lidarPath() const;
+  void loadLidar();
+  void saveLidarAs();
   void loadParams();
   void saveParams();
   void play();
@@ -69,6 +81,7 @@ class MainWindow : public QMainWindow {
   SceneView* view_ = nullptr;
   QTimer* timer_ = nullptr;
   QLineEdit* world_path_ = nullptr;
+  QComboBox* lidar_model_ = nullptr;  ///< Item data is the model file path.
   QLineEdit* params_path_ = nullptr;
   QComboBox* motion_mode_ = nullptr;
   QPushButton* apply_button_ = nullptr;
@@ -84,6 +97,7 @@ class MainWindow : public QMainWindow {
   QSpinBox* num_rings_ = nullptr;
   QDoubleSpinBox* min_elevation_ = nullptr;
   QDoubleSpinBox* max_elevation_ = nullptr;
+  QLabel* beam_layout_ = nullptr;
   QDoubleSpinBox* min_range_ = nullptr;
   QDoubleSpinBox* max_range_ = nullptr;
   QDoubleSpinBox* range_noise_ = nullptr;
@@ -144,6 +158,8 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
 
   SimulationConfig loaded_config_;
+  /// Last applied model. Keeps the name and the beam table, which the form does not edit.
+  LidarModel loaded_model_;
   std::shared_ptr<const World> world_;
   SimulationSession session_;
   Eigen::Vector3d bounds_min_ = Eigen::Vector3d::Zero();

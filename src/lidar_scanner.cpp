@@ -13,11 +13,34 @@ LidarScanner::LidarScanner(const LidarConfig& config)
   if (config_.scan_rate <= 0.0) {
     throw std::invalid_argument("scan_rate must be positive");
   }
-  if (config_.num_azimuth_steps < 1 || config_.num_rings < 1) {
-    throw std::invalid_argument("num_azimuth_steps and num_rings must be at least 1");
+  if (config_.elevations.empty()) {
+    if (config_.num_rings < 1) {
+      throw std::invalid_argument("num_rings must be at least 1");
+    }
+    if (config_.max_elevation < config_.min_elevation) {
+      throw std::invalid_argument("max_elevation must not be smaller than min_elevation");
+    }
+    const int num_rings = config_.num_rings;
+    const double step =
+        num_rings > 1 ? (config_.max_elevation - config_.min_elevation) / (num_rings - 1) : 0.0;
+    for (int ring = 0; ring < num_rings; ++ring) {
+      config_.elevations.push_back(config_.min_elevation + ring * step);
+    }
+  } else {
+    if (!std::is_sorted(config_.elevations.begin(), config_.elevations.end())) {
+      throw std::invalid_argument("elevations must be sorted from the lowest ring up");
+    }
+    config_.num_rings = static_cast<int>(config_.elevations.size());
+    config_.min_elevation = config_.elevations.front();
+    config_.max_elevation = config_.elevations.back();
   }
-  if (config_.max_elevation < config_.min_elevation) {
-    throw std::invalid_argument("max_elevation must not be smaller than min_elevation");
+  for (double elevation : config_.elevations) {
+    if (!(std::abs(elevation) <= M_PI / 2.0)) {
+      throw std::invalid_argument("elevations must be within [-90, 90] deg");
+    }
+  }
+  if (config_.num_azimuth_steps < 1) {
+    throw std::invalid_argument("num_azimuth_steps must be at least 1");
   }
   if (config_.min_range < 0.0 || config_.max_range <= config_.min_range) {
     throw std::invalid_argument("ranges must satisfy 0 <= min_range < max_range");
@@ -30,8 +53,6 @@ LidarScanner::LidarScanner(const LidarConfig& config)
   const int num_azimuth = config_.num_azimuth_steps;
   const int num_rings = config_.num_rings;
   const double scan_period = 1.0 / config_.scan_rate;
-  const double elevation_step =
-      num_rings > 1 ? (config_.max_elevation - config_.min_elevation) / (num_rings - 1) : 0.0;
 
   azimuths_.resize(num_azimuth);
   firing_times_.resize(num_azimuth);
@@ -56,7 +77,7 @@ LidarScanner::LidarScanner(const LidarConfig& config)
     azimuths_[i] = static_cast<float>(azimuth);
     firing_times_[i] = column_dt * i;
     for (int ring = 0; ring < num_rings; ++ring) {
-      const double elevation = config_.min_elevation + ring * elevation_step;
+      const double elevation = config_.elevations[ring];
       const double horizontal = std::cos(elevation);
       beam_directions_[i * num_rings + ring] =
           Eigen::Vector3d(horizontal * std::cos(azimuth), yaw_sign * horizontal * std::sin(azimuth),

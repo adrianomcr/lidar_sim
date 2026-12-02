@@ -1,0 +1,16 @@
+# Velodyne HDL-64E S3 at 10 Hz, the sensor of the KITTI dataset.
+# Datasheet: 64 channels from +2.0 to -24.9 deg (about 0.4 deg apart), range 120 m, accuracy
+# +/- 2 cm, about 1.3 M points/s single return, azimuth resolution 0.17 deg at 10 Hz.
+# The real beams come in two blocks with slightly different spacing; they are evenly spaced here.
+# The datasheet gives no minimum range; 1 m is assumed. The noise takes the accuracy as 2 sigma.
+name: Velodyne HDL-64E S3
+scan_rate: 10.0
+num_azimuth_steps: 2048
+num_rings: 64
+min_elevation_deg: -24.9
+max_elevation_deg: 2.0
+min_range: 1.0
+max_range: 120.0
+range_noise_stddev: 0.01
+counterclockwise: false     # clockwise seen from above
+azimuth_offset_deg: 180.0   # first firing towards -x

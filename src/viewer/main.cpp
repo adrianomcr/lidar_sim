@@ -22,6 +22,7 @@ namespace {
 
 struct Options {
   std::string world;
+  std::string lidar;
   std::string params;
   std::string snapshot;
   bool check = false;
@@ -30,11 +31,14 @@ struct Options {
 
 void printHelp() {
   std::cout
-      << "Usage: lidar_sim_viewer [--world file] [--params file] [--check] [--snapshot file]\n"
+      << "Usage: lidar_sim_viewer [--world file] [--lidar file] [--params file] [--check]\n"
+      << "                        [--snapshot file]\n"
       << "\n"
       << "  --world file      World YAML. Default: config/worlds/room_primitives.yaml\n"
+      << "  --lidar file      LiDAR model YAML. Default: config/lidars/ouster_os0_64.yaml\n"
+      << "                    The viewer lists every model in the folder of this file\n"
       << "  --params file     Parameter YAML. Default: config/params.yaml\n"
-      << "  --check           Load both files, tessellate the world, compute one scan and exit\n"
+      << "  --check           Load the files, tessellate the world, compute one scan and exit\n"
       << "  --snapshot file   Save a PNG of the first view and exit\n"
       << "                    (QT_QPA_PLATFORM=offscreen works when there is no display)\n";
 }
@@ -62,7 +66,8 @@ std::string defaultFile(const std::string& name, const char* argv0) {
 
 bool near(double a, double b) { return std::abs(a - b) <= 1e-5 * (1.0 + std::abs(a)); }
 
-int runCheck(const std::string& world_path, const std::string& params_path) {
+int runCheck(const std::string& world_path, const std::string& lidar_path,
+             const std::string& params_path) {
   bool ok = true;
   try {
     const lidar_sim::SimulationConfig config = lidar_sim::loadSimulationConfig(params_path);
@@ -76,9 +81,24 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
         ok = false;
       }
     };
-    check("scan_rate", config.lidar.scan_rate, again.lidar.scan_rate);
-    check("min_elevation_deg", config.lidar.min_elevation_deg, again.lidar.min_elevation_deg);
-    check("max_elevation_deg", config.lidar.max_elevation_deg, again.lidar.max_elevation_deg);
+
+    const lidar_sim::LidarModel model = lidar_sim::loadLidarModel(lidar_path);
+    const std::string model_temporary = "/tmp/lidar_sim_model_roundtrip.yaml";
+    lidar_sim::saveLidarModel(model_temporary, model);
+    const lidar_sim::LidarModel model_again = lidar_sim::loadLidarModel(model_temporary);
+    std::filesystem::remove(model_temporary);
+    check("scan_rate", model.scan_rate, model_again.scan_rate);
+    check("min_elevation_deg", model.min_elevation_deg, model_again.min_elevation_deg);
+    check("max_elevation_deg", model.max_elevation_deg, model_again.max_elevation_deg);
+    check("max_range", model.max_range, model_again.max_range);
+    check("range_noise_stddev", model.range_noise_stddev, model_again.range_noise_stddev);
+    if (model.name != model_again.name || model.num_rings != model_again.num_rings ||
+        model.num_azimuth_steps != model_again.num_azimuth_steps ||
+        model.elevations_deg != model_again.elevations_deg) {
+      std::cerr << "roundtrip LiDAR model name, ring, column or beam table mismatch\n";
+      ok = false;
+    }
+
     check("cruise_speed", config.drone.cruise_speed, again.drone.cruise_speed);
     check("radius", config.motion.trajectory_radius, again.motion.trajectory_radius);
     check("linear_speed", config.motion.trajectory_linear_speed,
@@ -87,8 +107,7 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
     check("normal_y", config.motion.trajectory_normal.y(), again.motion.trajectory_normal.y());
     check("normal_z", config.motion.trajectory_normal.z(), again.motion.trajectory_normal.z());
     check("marker_alpha", config.motion.lidar_marker.color.w(), again.motion.lidar_marker.color.w());
-    if (config.lidar.num_rings != again.lidar.num_rings ||
-        config.lidar.num_azimuth_steps != again.lidar.num_azimuth_steps ||
+    if (config.lidar.num_threads != again.lidar.num_threads ||
         config.drone.waypoints.size() != again.drone.waypoints.size()) {
       std::cerr << "roundtrip integer or waypoint count mismatch\n";
       ok = false;
@@ -103,7 +122,7 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
     const lidar_sim::SceneMesh mesh = lidar_sim::buildSceneMesh(objects);
     const std::size_t vertices = mesh.opaqueVertexCount() + mesh.planeVertexCount();
     const lidar_sim::World world = lidar_sim::buildWorld(objects);
-    lidar_sim::LidarScanner scanner(config.lidar.scannerConfig());
+    lidar_sim::LidarScanner scanner(config.lidar.scannerConfig(model));
     std::vector<lidar_sim::LidarReturn> returns;
     const auto started = std::chrono::steady_clock::now();
     scanner.scan(world, config.lidar.initial_position, config.lidar.initialOrientation(), returns);
@@ -122,7 +141,9 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
       drone.step(0.02 * (step + 1), 0.02);
     }
 
-    std::cout << "vertices=" << vertices << " triangles="
+    std::cout << "lidar=\"" << model.name << "\" rings=" << scanner.config().num_rings
+              << " columns=" << scanner.config().num_azimuth_steps << " vertices=" << vertices
+              << " triangles="
               << (mesh.opaque_indices.size() + mesh.plane_indices.size()) / 3
               << " objects=" << world.size() << " valid_points=" << valid
               << " scan_ms=" << scan_ms << "\n";
@@ -142,6 +163,7 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
 int main(int argc, char** argv) {
   Options options;
   options.world = defaultFile("worlds/room_primitives.yaml", argv[0]);
+  options.lidar = defaultFile("lidars/ouster_os0_64.yaml", argv[0]);
   options.params = defaultFile("params.yaml", argv[0]);
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -157,6 +179,8 @@ int main(int argc, char** argv) {
       options.help = true;
     } else if (arg == "--world") {
       options.world = need("--world");
+    } else if (arg == "--lidar") {
+      options.lidar = need("--lidar");
     } else if (arg == "--params") {
       options.params = need("--params");
     } else if (arg == "--snapshot") {
@@ -173,7 +197,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (options.check) {
-    return runCheck(options.world, options.params);
+    return runCheck(options.world, options.lidar, options.params);
   }
 
   QSurfaceFormat format;
@@ -193,7 +217,8 @@ int main(int argc, char** argv) {
   lidar_sim::MainWindow window;
   window.resize(1280, 800);
   window.show();
-  window.loadFiles(QString::fromStdString(options.world), QString::fromStdString(options.params));
+  window.loadFiles(QString::fromStdString(options.world), QString::fromStdString(options.lidar),
+                   QString::fromStdString(options.params));
 
   if (!options.snapshot.empty()) {
     QElapsedTimer elapsed;

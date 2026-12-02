@@ -19,10 +19,10 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml` and `config/worlds/room_primitives.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. Browse picks another world file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`; Save model as writes the edited model to a new file. Browse picks another world or model file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
-./build/lidar_sim_viewer --world my_world.yaml --params my_params.yaml
+./build/lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
 ./build/lidar_sim_viewer --check    # load, tessellate and compute one scan, then exit
 ```
 
@@ -93,11 +93,13 @@ Launch arguments:
 | Argument | Default | Description |
 | --- | --- | --- |
 | `world` | `config/worlds/hangar_airplane.yaml` | Scene seen by the LiDAR |
+| `lidar` | `ouster_os0_64` | LiDAR model: a file name in `config/lidars/`, without `.yaml` |
+| `lidar_file` | `config/lidars/<lidar>.yaml` | Path of any LiDAR model file; overrides `lidar` |
 | `params` | `config/params.yaml` | Parameters of all nodes |
 | `motion` | `sim_motion` | Node that moves the LiDAR: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
 
-For example, `roslaunch lidar_sim example.launch motion:=sim_drone rviz:=false`.
+For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`.
 
 ### Nodes
 
@@ -115,9 +117,32 @@ For example, `roslaunch lidar_sim example.launch motion:=sim_drone rviz:=false`.
 ## Configuration
 
 ### Parameters: `config/params.yaml`
-Every tunable value of the nodes lives in this file: the LiDAR model (rate, rings, field of view,
-range, threads), the motion models (gains, gravity, start delays), the drone waypoints and the
+The runtime settings of the nodes: LiDAR frames, point time format, intensity, threads and
+initial pose, the motion models (gains, gravity, start delays), the drone waypoints and the
 markers. Each top-level key is the private namespace of a node, so it must match the node name.
+
+### LiDAR models: `config/lidars/`
+One file per sensor: rate, columns, beam elevations, range, noise and spin direction, with
+values from the manufacturer datasheets.
+
+| File | Sensor | Rings | Vertical FOV | Max range |
+| --- | --- | --- | --- | --- |
+| `ouster_os0_64.yaml` | Ouster OS0-64 (default) | 64 | ±45.4° | 75 m |
+| `ouster_os0_128.yaml` | Ouster OS0-128 | 128 | ±45.4° | 75 m |
+| `ouster_os1_64.yaml` | Ouster OS1-64 | 64 | ±21.2° | 170 m |
+| `ouster_os1_128.yaml` | Ouster OS1-128 | 128 | ±21.2° | 170 m |
+| `ouster_os2_128.yaml` | Ouster OS2-128 | 128 | ±11.25° | 350 m |
+| `ouster_osdome_128.yaml` | Ouster OSDome-128 | 128 | −0.8° to 87.4°, the upper hemisphere | 45 m |
+| `velodyne_vlp16.yaml` | Velodyne VLP-16 | 16 | ±15° | 100 m |
+| `velodyne_vlp32c.yaml` | Velodyne VLP-32C | 32 | −25° to 15°, denser near the horizon | 200 m |
+| `velodyne_hdl32e.yaml` | Velodyne HDL-32E | 32 | −30.67° to 10.67° | 100 m |
+| `velodyne_hdl64e.yaml` | Velodyne HDL-64E S3 | 64 | −24.9° to 2° | 120 m |
+
+The maximum range is the datasheet figure for a bright (80 %) target; the simulated surfaces
+have no reflectivity. The range noise follows the datasheet precision. Other channel counts and
+modes are a copy of a file with `num_rings`, `num_azimuth_steps` or `scan_rate` changed. Rings
+are evenly spaced unless the file lists them in `elevations_deg`, as the OSDome and the
+VLP-32C files do.
 
 ### Worlds: `config/worlds/`
 Three example scenes are provided:
@@ -190,17 +215,16 @@ The LiDAR can therefore be simulated without ROS:
 
 ```cpp
 #include "lidar_sim/lidar_scanner.h"
-#include "lidar_sim/world.h"
+#include "lidar_sim/sim_config.h"
+#include "lidar_sim/world_file.h"
 
 lidar_sim::World world = lidar_sim::loadWorldFile("config/worlds/hangar_airplane.yaml");
+lidar_sim::LidarModel model = lidar_sim::loadLidarModel("config/lidars/velodyne_vlp16.yaml");
 
-lidar_sim::LidarConfig config;
-config.num_azimuth_steps = 1024;
-config.num_rings = 64;
-config.min_elevation = -45.0 * M_PI / 180.0;
-config.max_elevation = 45.0 * M_PI / 180.0;
-config.num_threads = 8;
-lidar_sim::LidarScanner scanner(config);
+lidar_sim::SimulationConfig::Lidar settings;  // threads, intensity, skew; defaults here
+settings.num_threads = 8;
+lidar_sim::LidarScanner scanner(settings.scannerConfig(model));
+// Or fill a lidar_sim::LidarConfig by hand: rate, rings, elevations [rad], ranges, ...
 
 std::vector<lidar_sim::LidarReturn> returns;
 scanner.scan(world, Eigen::Vector3d(0, 0, 2), Eigen::Quaterniond::Identity(), returns);

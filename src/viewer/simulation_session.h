@@ -51,7 +51,8 @@ class SimulationSession {
   /// Builds the scanner and the motion model, then computes a scan at t = 0.
   /// The previous run is stopped only after construction succeeds.
   /// @throws std::invalid_argument when the configuration is inconsistent.
-  void start(const SimulationConfig& config, MotionMode mode, std::shared_ptr<const World> world);
+  void start(const SimulationConfig& config, const LidarModel& model, MotionMode mode,
+             std::shared_ptr<const World> world);
 
   void stop();
   void setPlaying(bool playing);

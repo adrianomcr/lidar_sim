@@ -1,12 +1,15 @@
 # Configuration
 
-Two YAML files configure a simulation:
+Three YAML files configure a simulation:
 
 - **A world file** describes the scene. It is read by `sim_lidar` (or by
   `lidar_sim::loadWorldFile()` without ROS). The examples are in `config/worlds/`:
   `hangar_airplane.yaml` (the default), `hangar_helicopter.yaml` and `room_primitives.yaml`.
-- **`config/params.yaml`** holds the parameters of every node. `example.launch` loads it on the
-  parameter server.
+- **A LiDAR model file** describes the sensor: rate, beams, range and noise. It is read by
+  `sim_lidar` (or by `lidar_sim::loadLidarModel()`). One file per real sensor is in
+  `config/lidars/`; `ouster_os0_64.yaml` is the default.
+- **`config/params.yaml`** holds the parameters of every node: frames, threads, initial pose,
+  motion models, waypoints, markers. `example.launch` loads it on the parameter server.
 
 ## World file
 
@@ -90,6 +93,44 @@ world.add_cylinder(center=[5, 0, 0], angles=[0, 0, 0], radius=0.3,
 world.save('my_world.yaml')
 ```
 
+## LiDAR model files
+
+Each file in `config/lidars/` describes one sensor. The launch argument `lidar` picks one by
+name (`lidar:=velodyne_vlp16`), `lidar_file` takes any path, and the viewer lists the files of
+the folder. The [README](../README.md#lidar-models-configlidars) lists the provided models.
+
+```yaml
+name: Velodyne VLP-16          # optional, shown by the viewer and the node log
+scan_rate: 10.0
+num_azimuth_steps: 1800
+num_rings: 16                  # evenly spaced rings ...
+min_elevation_deg: -15.0
+max_elevation_deg: 15.0
+# elevations_deg: [-25, -15.639, ...]   # ... or one angle per ring, from the lowest up
+min_range: 0.5
+max_range: 100.0
+range_noise_stddev: 0.015
+counterclockwise: false
+azimuth_offset_deg: 180.0
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | Display name, optional |
+| `scan_rate` | double | Revolutions per second [Hz] |
+| `num_azimuth_steps` | int | Firings per revolution |
+| `num_rings` | int | Beams stacked in elevation, evenly spaced |
+| `min_elevation_deg` | double | Elevation of ring 0 |
+| `max_elevation_deg` | double | Elevation of the last ring |
+| `elevations_deg` | double[] | Elevation of each ring, sorted from the lowest. Replaces the three keys above, which must then be absent |
+| `min_range`, `max_range` | double | Valid range interval [m], exclusive |
+| `range_noise_stddev` | double | Gaussian standard deviation added to each measured range [m]. 0 disables it |
+| `counterclockwise` | bool | Spin seen from above. False is clockwise, a negative rotation about \(+z\). True reverses it |
+| `azimuth_offset_deg` | double | Azimuth of the first firing. 0 is \(+x\) (forward), 180 is \(-x\) (the back). The value 0 still means forward |
+
+All keys except `name` are required. Elevations must lie in \([-90°, 90°]\). See
+[LiDAR model](lidar_model.md) for the meaning of the beam parameters.
+
 ## Parameters
 
 Every node reads its parameters from its private namespace, so the top-level keys of
@@ -109,27 +150,20 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `lidar_file` | string | set by the launch file | Path of the [LiDAR model file](#lidar-model-files) |
 | `world_file` | string | set by the launch file | Path of the world file |
 | `world_frame` | string | `world` | Parent frame of the published TF |
 | `lidar_frame` | string | `lidar` | Frame of the point cloud |
 | `tf_child_frame` | string | `lidar` | Child of the ground-truth TF. Use another name, such as `lidar_gt`, when a SLAM also parents `lidar` |
 | `point_time` | string | `sim` | Timestamp field. `sim`: `time` float64 seconds. `velodyne`: `time` float32 seconds. `ouster`: `t` uint32 nanoseconds |
-| `scan_rate` | double | 10.0 | Revolutions per second [Hz] |
-| `num_azimuth_steps` | int | 1024 | Firings per revolution |
-| `num_rings` | int | 64 | Beams stacked in elevation |
-| `min_elevation_deg` | double | −45 | Elevation of ring 0 |
-| `max_elevation_deg` | double | 45 | Elevation of the last ring |
-| `min_range`, `max_range` | double | 1.0, 100.0 | Valid range interval [m], exclusive |
-| `range_noise_stddev` | double | 0.0 | Gaussian standard deviation added to each measured range [m]. 0 disables it |
-| `counterclockwise` | bool | false | Spin seen from above. False is clockwise, a negative rotation about \(+z\). True reverses it |
-| `azimuth_offset_deg` | double | 180 | Azimuth of the first firing. 0 is \(+x\) (forward), 180 is \(-x\) (the back). The value 0 still means forward |
 | `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution and set every point `time` to 0. The scan is still computed after the period ends |
 | `intensity` | double | 60.0 | Intensity of every return |
 | `num_threads` | int | 8 | Ray casting threads |
 | `initial_position` | double[3] | [0, 0, 2] | Sensor position before the first `lidar_odom_gt` message |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Sensor orientation before the first message |
 
-See [LiDAR model](lidar_model.md) for the meaning of the beam parameters.
+The sensor itself is not in this section. A key of the model file left here, such as
+`scan_rate`, stops the node with a message pointing to `config/lidars/`.
 
 ### `sim_motion`
 
@@ -192,14 +226,17 @@ Qt 5 or Qt 6 is installed.
 
 ```bash
 lidar_sim_viewer
-lidar_sim_viewer --world my_world.yaml --params my_params.yaml
+lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
 ```
 
 | Control | What it does |
 | --- | --- |
-| World / Params | Paths of the two YAML files. Browse opens a file dialog |
-| Reload | Read the path currently in the box |
-| LiDAR | `sim_lidar` block: rate, resolution, elevation, range, threads, static pose |
+| World / Params | Paths of the world and parameter files. Browse opens a file dialog |
+| LiDAR | Model files of the folder of the current model (`config/lidars/` by default). Picking one loads it; Browse opens a model from anywhere |
+| Reload World / LiDAR / Parameters | Read the file again, dropping edits made in the form |
+| LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |
+| Save model as | Write the model fields to a new file in `config/lidars/` format. The file then appears in the LiDAR list |
+| LiDAR (settings) | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Waypoints | Drone mission. Times must increase |
 | Apply | Rebuild the scanner and the motion model from the form. The file is not written |
@@ -222,7 +259,7 @@ viewer draws a plane across the rest of the scene and a cylinder or cone only wh
 crosses that scene, then applies the plane constraints. The point cloud is the real ray cast, so a return
 lies on the mathematical surface even where the drawn mesh is only an approximation.
 
-`lidar_sim_viewer --check` loads both files, tessellates the world, computes one scan and exits.
+`lidar_sim_viewer --check` loads the three files, tessellates the world, computes one scan and exits.
 It is a smoke test for a machine without a display.
 
 ## Launch file
@@ -232,6 +269,8 @@ It is a smoke test for a machine without a display.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `world` | `$(find lidar_sim)/config/worlds/hangar_airplane.yaml` | World file given to `sim_lidar` |
+| `lidar` | `ouster_os0_64` | LiDAR model, by file name in `config/lidars/` without `.yaml` |
+| `lidar_file` | `$(find lidar_sim)/config/lidars/$(arg lidar).yaml` | LiDAR model file given to `sim_lidar`. Set it for a model outside the package |
 | `params` | `$(find lidar_sim)/config/params.yaml` | Parameter file |
 | `motion` | `sim_motion` | Motion node: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
@@ -239,6 +278,8 @@ It is a smoke test for a machine without a display.
 ```bash
 roslaunch lidar_sim example.launch                              # circle, example hangar, RViz
 roslaunch lidar_sim example.launch motion:=sim_drone rviz:=false
+roslaunch lidar_sim example.launch lidar:=velodyne_vlp32c
+roslaunch lidar_sim example.launch lidar_file:=/path/to/my_lidar.yaml
 roslaunch lidar_sim example.launch world:=$(rospack find lidar_sim)/config/worlds/hangar_helicopter.yaml
 roslaunch lidar_sim example.launch world:=/path/to/my_world.yaml params:=/path/to/my_params.yaml
 ```
@@ -253,6 +294,7 @@ Nodes can also run without the launch file:
 
 ```bash
 rosparam load $(rospack find lidar_sim)/config/params.yaml
-rosrun lidar_sim sim_lidar _world_file:=$(rospack find lidar_sim)/config/worlds/hangar_airplane.yaml
+rosrun lidar_sim sim_lidar _world_file:=$(rospack find lidar_sim)/config/worlds/hangar_airplane.yaml \
+    _lidar_file:=$(rospack find lidar_sim)/config/lidars/ouster_os0_64.yaml
 rosrun lidar_sim sim_drone
 ```

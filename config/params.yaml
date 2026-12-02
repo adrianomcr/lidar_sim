@@ -18,18 +18,9 @@ sim_lidar:
   #   ouster:   field "t",    uint32  (datatype 6), nanoseconds
   point_time: sim
 
-  scan_rate: 10.0             # revolutions per second [Hz]
-  num_azimuth_steps: 1024     # firings per revolution (about 0.35 deg)
-  num_rings: 64
-  min_elevation_deg: -45.0    # elevation of ring 0
-  max_elevation_deg: 45.0     # elevation of the last ring (rings are evenly spaced)
-  min_range: 1.0
-  max_range: 100.0
-  range_noise_stddev: 0.0    # Gaussian stddev on each measured range [m]. 0 disables it
-  # Spin seen from above. false is clockwise, a negative rotation about +z (Velodyne and Ouster).
-  counterclockwise: false
-  # Azimuth of the first firing [deg]. 0 is +x (forward), 180 is -x (the back). Azimuth 0 stays +x.
-  azimuth_offset_deg: 180.0
+  # The sensor itself (rate, beams, range, noise) is a LiDAR model file in config/lidars/,
+  # chosen with the launch argument `lidar` or in the viewer. These settings apply to any model.
+
   # When true, every beam is cast from the pose at the start of the revolution. The node still
   # waits until the scan period ends before casting.
   disable_skew: false

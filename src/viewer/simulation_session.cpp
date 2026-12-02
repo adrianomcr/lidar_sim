@@ -74,13 +74,13 @@ void heightColor(float z, bool ready, float z_min, float z_max, float fade, floa
 
 SimulationSession::~SimulationSession() { stop(); }
 
-void SimulationSession::start(const SimulationConfig& config, MotionMode mode,
-                              std::shared_ptr<const World> world) {
+void SimulationSession::start(const SimulationConfig& config, const LidarModel& model,
+                              MotionMode mode, std::shared_ptr<const World> world) {
   if (!world) {
     throw std::invalid_argument("Load a world file first");
   }
   // Construct before stopping the run that is already on screen. A bad edit then leaves it going.
-  auto scanner = std::make_unique<LidarScanner>(config.lidar.scannerConfig());
+  auto scanner = std::make_unique<LidarScanner>(config.lidar.scannerConfig(model));
   std::unique_ptr<MotionSimulator> motion;
   std::unique_ptr<DroneSimulator> drone;
   std::unique_ptr<CircularTrajectory> circle;
@@ -180,7 +180,7 @@ void SimulationSession::threadMain() {
   }
 
   using Clock = std::chrono::steady_clock;
-  double next_scan = 1.0 / std::max(config_.lidar.scan_rate, 1e-6);
+  double next_scan = 1.0 / std::max(scanner_->config().scan_rate, 1e-6);
   auto wall_anchor = Clock::now();
   double sim_anchor = 0.0;
 
@@ -193,7 +193,7 @@ void SimulationSession::threadMain() {
         trail_.clear();
         scans_.clear();
         window_poses_.clear();
-        next_scan = 1.0 / std::max(config_.lidar.scan_rate, 1e-6);
+        next_scan = 1.0 / std::max(scanner_->config().scan_rate, 1e-6);
         sim_anchor = 0.0;
         wall_anchor = Clock::now();
         scan();
@@ -220,7 +220,7 @@ void SimulationSession::threadMain() {
       continue;
     }
     const double dt = 1.0 / rate;
-    const double scan_period = 1.0 / std::max(config_.lidar.scan_rate, 1e-6);
+    const double scan_period = 1.0 / std::max(scanner_->config().scan_rate, 1e-6);
     const double budget = std::min(scan_period, 0.04 * speed);
 
     try {
