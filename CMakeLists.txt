@@ -58,6 +58,7 @@ set(LIDAR_SIM_CORE_SOURCES
   src/geometry/cone.cpp
   src/geometry/ellipsoid.cpp
   src/world.cpp
+  src/world_file.cpp
   src/lidar_scanner.cpp
   src/sim_config.cpp
   src/motion/rigid_body.cpp
@@ -88,7 +89,7 @@ if(LIDAR_SIM_WITH_ROS)
     src/ros/motion_sim_node.cpp
     src/ros/drone_sim_node.cpp
   )
-  target_include_directories(lidar_sim_ros PUBLIC ${catkin_INCLUDE_DIRS})
+  target_include_directories(lidar_sim_ros PUBLIC ${catkin_INCLUDE_DIRS} ${YAML_CPP_INCLUDE_DIRS})
   target_link_libraries(lidar_sim_ros PUBLIC lidar_sim_core ${catkin_LIBRARIES})
   add_dependencies(lidar_sim_ros ${catkin_EXPORTED_TARGETS})
 

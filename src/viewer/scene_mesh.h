@@ -1,10 +1,11 @@
 #ifndef LIDAR_SIM_VIEWER_SCENE_MESH_H
 #define LIDAR_SIM_VIEWER_SCENE_MESH_H
 
-#include <string>
 #include <vector>
 
 #include <Eigen/Core>
+
+#include "lidar_sim/world_file.h"
 
 namespace lidar_sim {
 
@@ -24,14 +25,13 @@ struct SceneMesh {
   std::size_t planeVertexCount() const { return plane_vertices.size() / 9; }
 };
 
-/// Tessellates the primitives in a world file.
+/// Tessellates the objects of a world file, as returned by loadWorldSpec.
 ///
 /// Planes, cylinders and cones are infinite in the simulation. Here a plane is the part of it that
 /// covers the rest of the scene, clipped by its plane constraints, and a cylinder or cone is cut
 /// to the scene bounds along its axis (constraints still remove the hidden part). The result is a
 /// picture of the surfaces the rays can hit, not an extra solid.
-/// @throws std::runtime_error if the file cannot be read or an object is malformed.
-SceneMesh buildSceneMesh(const std::string& world_path);
+SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects);
 
 }  // namespace lidar_sim
 

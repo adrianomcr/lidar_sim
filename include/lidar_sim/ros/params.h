@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <string>
 
-#include <Eigen/Geometry>
 #include <ros/node_handle.h>
+#include <yaml-cpp/yaml.h>
 
 namespace lidar_sim {
 
@@ -21,11 +21,13 @@ T getRequiredParam(const ros::NodeHandle& nh, const std::string& name) {
   return value;
 }
 
-/// Reads a list of 3 numbers.
-Eigen::Vector3d getVector3Param(const ros::NodeHandle& nh, const std::string& name);
+/// Every parameter under the namespace of `nh`, as a YAML map. The parsers in sim_config.h read
+/// it, so the nodes accept the same parameters as the standalone viewer.
+/// @throws std::runtime_error if the namespace holds no parameters.
+YAML::Node getNamespaceParams(const ros::NodeHandle& nh);
 
-/// Reads [roll, pitch, yaw] in degrees and returns the corresponding rotation.
-Eigen::Quaterniond getRpyDegParam(const ros::NodeHandle& nh, const std::string& name);
+/// Prefix naming parameters of `nh` in error messages, such as "/sim_lidar/".
+std::string paramPath(const ros::NodeHandle& nh);
 
 }  // namespace lidar_sim
 

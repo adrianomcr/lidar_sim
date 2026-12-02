@@ -7,8 +7,6 @@
 
 #include <sensor_msgs/PointField.h>
 
-#include "lidar_sim/ros/params.h"
-
 namespace lidar_sim {
 
 namespace {
@@ -190,26 +188,19 @@ geometry_msgs::TransformStamped toTransformMsg(const Eigen::Vector3d& position,
   return msg;
 }
 
-visualization_msgs::Marker makeMarker(const ros::NodeHandle& nh, const std::string& name,
-                                      int type, const std::string& frame_id) {
-  const Eigen::Vector3d scale = getVector3Param(nh, name + "/scale");
-  const auto color = getRequiredParam<std::vector<double>>(nh, name + "/color");
-  if (color.size() != 4) {
-    throw std::runtime_error("Parameter '" + nh.resolveName(name + "/color") +
-                             "' must be [r, g, b, a]");
-  }
-
+visualization_msgs::Marker makeMarker(const MarkerStyle& style, const std::string& name, int type,
+                                      const std::string& frame_id) {
   visualization_msgs::Marker marker;
   marker.header.frame_id = frame_id;
   marker.ns = name;
   marker.id = 0;
   marker.type = type;
   marker.action = visualization_msgs::Marker::MODIFY;
-  marker.scale = toVector3Msg(scale);
-  marker.color.r = static_cast<float>(color[0]);
-  marker.color.g = static_cast<float>(color[1]);
-  marker.color.b = static_cast<float>(color[2]);
-  marker.color.a = static_cast<float>(color[3]);
+  marker.scale = toVector3Msg(style.scale);
+  marker.color.r = static_cast<float>(style.color[0]);
+  marker.color.g = static_cast<float>(style.color[1]);
+  marker.color.b = static_cast<float>(style.color[2]);
+  marker.color.a = static_cast<float>(style.color[3]);
   marker.pose.orientation.w = 1.0;
   return marker;
 }

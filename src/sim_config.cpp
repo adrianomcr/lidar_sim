@@ -139,10 +139,6 @@ std::vector<WaypointSpec> readWaypoints(const YAML::Node& parent, const std::str
   return waypoints;
 }
 
-Eigen::Quaterniond rpyDegrees(const Eigen::Vector3d& degrees) {
-  return quaternionFromRpy(degToRad(degrees.x()), degToRad(degrees.y()), degToRad(degrees.z()));
-}
-
 std::string formatNumber(double value) {
   std::ostringstream out;
   out.setf(std::ios::fmtflags(0), std::ios::floatfield);
@@ -179,8 +175,8 @@ bool hasKey(const YAML::Node& node, const char* key) {
 
 // The circle used to be two axes plus an angular speed. A file from before that change still loads:
 // linear_speed = angular_speed * radius, and the normal is first_axis × second_axis.
-void readTrajectory(const YAML::Node& trajectory, SimulationConfig::Motion& motion) {
-  const std::string path = "sim_motion/trajectory/";
+void readTrajectory(const YAML::Node& trajectory, const std::string& path,
+                    SimulationConfig::Motion& motion) {
   motion.trajectory_center = readVector3(trajectory, "center", path);
   motion.trajectory_radius = readDouble(trajectory, "radius", path);
   if (hasKey(trajectory, "linear_speed") && hasKey(trajectory, "normal")) {
@@ -196,73 +192,77 @@ void readTrajectory(const YAML::Node& trajectory, SimulationConfig::Motion& moti
     const Eigen::Vector3d normal = first_axis.cross(second_axis);
     if (normal.norm() == 0.0) {
       throw std::runtime_error(
-          "sim_motion/trajectory first_axis and second_axis must not be parallel");
+          "'" + path + "first_axis' and '" + path + "second_axis' must not be parallel");
     }
     motion.trajectory_linear_speed = angular_speed * motion.trajectory_radius;
     motion.trajectory_normal = normal;
     return;
   }
   throw std::runtime_error(
-      "sim_motion/trajectory needs linear_speed and normal. An older file can instead give "
+      "'" + path + "' needs linear_speed and normal. An older file can instead give "
       "angular_speed, first_axis and second_axis");
 }
 
 }  // namespace
 
-LidarConfig SimulationConfig::lidarConfig() const {
+LidarConfig SimulationConfig::Lidar::scannerConfig() const {
   LidarConfig config;
-  config.scan_rate = lidar.scan_rate;
-  config.num_azimuth_steps = lidar.num_azimuth_steps;
-  config.num_rings = lidar.num_rings;
-  config.min_elevation = degToRad(lidar.min_elevation_deg);
-  config.max_elevation = degToRad(lidar.max_elevation_deg);
-  config.min_range = lidar.min_range;
-  config.max_range = lidar.max_range;
-  config.range_noise_stddev = lidar.range_noise_stddev;
-  config.counterclockwise = lidar.counterclockwise;
-  config.azimuth_offset = degToRad(lidar.azimuth_offset_deg);
-  config.disable_skew = lidar.disable_skew;
-  config.intensity = static_cast<float>(lidar.intensity);
-  config.num_threads = lidar.num_threads;
+  config.scan_rate = scan_rate;
+  config.num_azimuth_steps = num_azimuth_steps;
+  config.num_rings = num_rings;
+  config.min_elevation = degToRad(min_elevation_deg);
+  config.max_elevation = degToRad(max_elevation_deg);
+  config.min_range = min_range;
+  config.max_range = max_range;
+  config.range_noise_stddev = range_noise_stddev;
+  config.counterclockwise = counterclockwise;
+  config.azimuth_offset = degToRad(azimuth_offset_deg);
+  config.disable_skew = disable_skew;
+  config.intensity = static_cast<float>(intensity);
+  config.num_threads = num_threads;
   return config;
 }
 
-MotionSimulator::Config SimulationConfig::motionConfig() const {
+Eigen::Quaterniond SimulationConfig::Lidar::initialOrientation() const {
+  return quaternionFromRpyDegrees(initial_rpy_deg);
+}
+
+MotionSimulator::Config SimulationConfig::Motion::simulatorConfig() const {
   MotionSimulator::Config config;
-  config.gravity = motion.gravity;
-  config.start_delay = motion.start_delay;
-  config.position_gain = motion.position_gain;
-  config.velocity_gain = motion.velocity_gain;
-  config.initial_position = motion.initial_position;
-  config.initial_orientation = rpyDegrees(motion.initial_rpy_deg);
-  config.lidar_mount = rpyDegrees(motion.lidar_mount_rpy_deg);
-  config.trajectory.center = motion.trajectory_center;
-  config.trajectory.radius = motion.trajectory_radius;
+  config.gravity = gravity;
+  config.start_delay = start_delay;
+  config.position_gain = position_gain;
+  config.velocity_gain = velocity_gain;
+  config.initial_position = initial_position;
+  config.initial_orientation = quaternionFromRpyDegrees(initial_rpy_deg);
+  config.lidar_mount = quaternionFromRpyDegrees(lidar_mount_rpy_deg);
+  config.trajectory.center = trajectory_center;
+  config.trajectory.radius = trajectory_radius;
   config.trajectory.angular_speed =
-      angularSpeedFromLinear(motion.trajectory_linear_speed, motion.trajectory_radius);
-  circleAxesFromNormal(motion.trajectory_normal, config.trajectory.first_axis,
+      angularSpeedFromLinear(trajectory_linear_speed, trajectory_radius);
+  circleAxesFromNormal(trajectory_normal, config.trajectory.first_axis,
                        config.trajectory.second_axis);
   return config;
 }
 
-DroneSimulator::Config SimulationConfig::droneConfig() const {
+DroneSimulator::Config SimulationConfig::Drone::simulatorConfig() const {
   DroneSimulator::Config config;
-  config.gravity = drone.gravity;
-  config.drag_coefficient = drone.drag_coefficient;
-  config.hover_duration = drone.hover_duration;
-  config.min_attitude_control_altitude = drone.min_attitude_control_altitude;
-  config.initial_position = drone.initial_position;
-  config.initial_orientation = rpyDegrees(drone.initial_rpy_deg);
-  config.lidar_mount = rpyDegrees(drone.lidar_mount_rpy_deg);
-  config.controller.gravity = drone.gravity;
-  config.controller.cruise_speed = drone.cruise_speed;
-  config.controller.distance_gain = drone.distance_gain;
-  config.controller.velocity_gain = drone.velocity_gain;
-  config.controller.attitude_gain = drone.attitude_gain;
-  config.controller.max_thrust_to_weight = drone.max_thrust_to_weight;
-  config.controller.max_yaw_rate = drone.max_yaw_rate;
-  config.waypoints.reserve(drone.waypoints.size());
-  for (const WaypointSpec& spec : drone.waypoints) {
+  config.gravity = gravity;
+  config.drag_coefficient = drag_coefficient;
+  config.hover_duration = hover_duration;
+  config.min_attitude_control_altitude = min_attitude_control_altitude;
+  config.initial_position = initial_position;
+  config.initial_orientation = quaternionFromRpyDegrees(initial_rpy_deg);
+  config.lidar_mount = quaternionFromRpyDegrees(lidar_mount_rpy_deg);
+  config.controller.gravity = gravity;
+  config.controller.cruise_speed = cruise_speed;
+  config.controller.distance_gain = distance_gain;
+  config.controller.velocity_gain = velocity_gain;
+  config.controller.attitude_gain = attitude_gain;
+  config.controller.max_thrust_to_weight = max_thrust_to_weight;
+  config.controller.max_yaw_rate = max_yaw_rate;
+  config.waypoints.reserve(waypoints.size());
+  for (const WaypointSpec& spec : waypoints) {
     Waypoint waypoint;
     waypoint.time = spec.time;
     waypoint.position = spec.position;
@@ -270,6 +270,88 @@ DroneSimulator::Config SimulationConfig::droneConfig() const {
     config.waypoints.push_back(waypoint);
   }
   return config;
+}
+
+SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::string& path) {
+  SimulationConfig::Lidar lidar;
+  lidar.world_frame = readString(node, "world_frame", path);
+  lidar.lidar_frame = readString(node, "lidar_frame", path);
+  lidar.tf_child_frame = lidar.lidar_frame;
+  if (hasKey(node, "tf_child_frame")) {
+    lidar.tf_child_frame = readString(node, "tf_child_frame", path);
+  }
+  if (lidar.tf_child_frame.empty()) {
+    lidar.tf_child_frame = lidar.lidar_frame;
+  }
+  if (hasKey(node, "point_time")) {
+    lidar.point_time = readString(node, "point_time", path);
+  }
+  if (lidar.point_time != "sim" && lidar.point_time != "velodyne" &&
+      lidar.point_time != "ouster") {
+    throw std::runtime_error("'" + path + "point_time' must be 'sim', 'velodyne', or 'ouster'");
+  }
+  lidar.scan_rate = readDouble(node, "scan_rate", path);
+  lidar.num_azimuth_steps = readInt(node, "num_azimuth_steps", path);
+  lidar.num_rings = readInt(node, "num_rings", path);
+  lidar.min_elevation_deg = readDouble(node, "min_elevation_deg", path);
+  lidar.max_elevation_deg = readDouble(node, "max_elevation_deg", path);
+  lidar.min_range = readDouble(node, "min_range", path);
+  lidar.max_range = readDouble(node, "max_range", path);
+  lidar.range_noise_stddev = readDouble(node, "range_noise_stddev", path);
+  lidar.counterclockwise = readBool(node, "counterclockwise", path);
+  lidar.azimuth_offset_deg = readDouble(node, "azimuth_offset_deg", path);
+  lidar.disable_skew = readBool(node, "disable_skew", path);
+  lidar.intensity = readDouble(node, "intensity", path);
+  lidar.num_threads = readInt(node, "num_threads", path);
+  lidar.initial_position = readVector3(node, "initial_position", path);
+  lidar.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
+  return lidar;
+}
+
+SimulationConfig::Motion parseMotionParams(const YAML::Node& node, const std::string& path) {
+  SimulationConfig::Motion motion;
+  motion.world_frame = readString(node, "world_frame", path);
+  motion.lidar_frame = readString(node, "lidar_frame", path);
+  motion.update_rate = readDouble(node, "update_rate", path);
+  motion.gravity = readDouble(node, "gravity", path);
+  motion.start_delay = readDouble(node, "start_delay", path);
+  motion.initial_position = readVector3(node, "initial_position", path);
+  motion.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
+  motion.lidar_mount_rpy_deg = readVector3(node, "lidar_mount_rpy_deg", path);
+  const YAML::Node trajectory = requireMap(node, "trajectory", path);
+  readTrajectory(trajectory, path + "trajectory/", motion);
+  const YAML::Node tracking = requireMap(node, "tracking", path);
+  motion.position_gain = readDouble(tracking, "position_gain", path + "tracking/");
+  motion.velocity_gain = readDouble(tracking, "velocity_gain", path + "tracking/");
+  motion.lidar_marker = readMarker(node, "lidar_marker", path);
+  return motion;
+}
+
+SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::string& path) {
+  SimulationConfig::Drone drone;
+  drone.world_frame = readString(node, "world_frame", path);
+  drone.lidar_frame = readString(node, "lidar_frame", path);
+  drone.drone_frame = readString(node, "drone_frame", path);
+  drone.update_rate = readDouble(node, "update_rate", path);
+  drone.gravity = readDouble(node, "gravity", path);
+  drone.drag_coefficient = readDouble(node, "drag_coefficient", path);
+  drone.hover_duration = readDouble(node, "hover_duration", path);
+  drone.min_attitude_control_altitude = readDouble(node, "min_attitude_control_altitude", path);
+  drone.initial_position = readVector3(node, "initial_position", path);
+  drone.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
+  drone.lidar_mount_rpy_deg = readVector3(node, "lidar_mount_rpy_deg", path);
+  const YAML::Node controller = requireMap(node, "controller", path);
+  const std::string controller_path = path + "controller/";
+  drone.cruise_speed = readDouble(controller, "cruise_speed", controller_path);
+  drone.distance_gain = readDouble(controller, "distance_gain", controller_path);
+  drone.velocity_gain = readDouble(controller, "velocity_gain", controller_path);
+  drone.attitude_gain = readDouble(controller, "attitude_gain", controller_path);
+  drone.max_thrust_to_weight = readDouble(controller, "max_thrust_to_weight", controller_path);
+  drone.max_yaw_rate = readDouble(controller, "max_yaw_rate", controller_path);
+  drone.waypoints = readWaypoints(node, path);
+  drone.lidar_marker = readMarker(node, "lidar_marker", path);
+  drone.setpoint_marker = readMarker(node, "setpoint_marker", path);
+  return drone;
 }
 
 SimulationConfig loadSimulationConfig(const std::string& path) {
@@ -282,81 +364,9 @@ SimulationConfig loadSimulationConfig(const std::string& path) {
 
   SimulationConfig config;
   try {
-    const YAML::Node lidar = requireMap(root, "sim_lidar", "");
-    config.lidar.world_frame = readString(lidar, "world_frame", "sim_lidar/");
-    config.lidar.lidar_frame = readString(lidar, "lidar_frame", "sim_lidar/");
-    if (lidar["tf_child_frame"] && !lidar["tf_child_frame"].IsNull()) {
-      config.lidar.tf_child_frame = readString(lidar, "tf_child_frame", "sim_lidar/");
-    } else {
-      config.lidar.tf_child_frame = config.lidar.lidar_frame;
-    }
-    if (config.lidar.tf_child_frame.empty()) {
-      config.lidar.tf_child_frame = config.lidar.lidar_frame;
-    }
-    if (lidar["point_time"] && !lidar["point_time"].IsNull()) {
-      config.lidar.point_time = readString(lidar, "point_time", "sim_lidar/");
-    }
-    if (config.lidar.point_time != "sim" && config.lidar.point_time != "velodyne" &&
-        config.lidar.point_time != "ouster") {
-      throw std::runtime_error(
-          "sim_lidar/point_time must be 'sim', 'velodyne', or 'ouster'");
-    }
-    config.lidar.scan_rate = readDouble(lidar, "scan_rate", "sim_lidar/");
-    config.lidar.num_azimuth_steps = readInt(lidar, "num_azimuth_steps", "sim_lidar/");
-    config.lidar.num_rings = readInt(lidar, "num_rings", "sim_lidar/");
-    config.lidar.min_elevation_deg = readDouble(lidar, "min_elevation_deg", "sim_lidar/");
-    config.lidar.max_elevation_deg = readDouble(lidar, "max_elevation_deg", "sim_lidar/");
-    config.lidar.min_range = readDouble(lidar, "min_range", "sim_lidar/");
-    config.lidar.max_range = readDouble(lidar, "max_range", "sim_lidar/");
-    config.lidar.range_noise_stddev = readDouble(lidar, "range_noise_stddev", "sim_lidar/");
-    config.lidar.counterclockwise = readBool(lidar, "counterclockwise", "sim_lidar/");
-    config.lidar.azimuth_offset_deg = readDouble(lidar, "azimuth_offset_deg", "sim_lidar/");
-    config.lidar.disable_skew = readBool(lidar, "disable_skew", "sim_lidar/");
-    config.lidar.intensity = readDouble(lidar, "intensity", "sim_lidar/");
-    config.lidar.num_threads = readInt(lidar, "num_threads", "sim_lidar/");
-    config.lidar.initial_position = readVector3(lidar, "initial_position", "sim_lidar/");
-    config.lidar.initial_rpy_deg = readVector3(lidar, "initial_rpy_deg", "sim_lidar/");
-
-    const YAML::Node motion = requireMap(root, "sim_motion", "");
-    config.motion.world_frame = readString(motion, "world_frame", "sim_motion/");
-    config.motion.lidar_frame = readString(motion, "lidar_frame", "sim_motion/");
-    config.motion.update_rate = readDouble(motion, "update_rate", "sim_motion/");
-    config.motion.gravity = readDouble(motion, "gravity", "sim_motion/");
-    config.motion.start_delay = readDouble(motion, "start_delay", "sim_motion/");
-    config.motion.initial_position = readVector3(motion, "initial_position", "sim_motion/");
-    config.motion.initial_rpy_deg = readVector3(motion, "initial_rpy_deg", "sim_motion/");
-    config.motion.lidar_mount_rpy_deg = readVector3(motion, "lidar_mount_rpy_deg", "sim_motion/");
-    const YAML::Node trajectory = requireMap(motion, "trajectory", "sim_motion/");
-    readTrajectory(trajectory, config.motion);
-    const YAML::Node tracking = requireMap(motion, "tracking", "sim_motion/");
-    config.motion.position_gain = readDouble(tracking, "position_gain", "sim_motion/tracking/");
-    config.motion.velocity_gain = readDouble(tracking, "velocity_gain", "sim_motion/tracking/");
-    config.motion.lidar_marker = readMarker(motion, "lidar_marker", "sim_motion/");
-
-    const YAML::Node drone = requireMap(root, "sim_drone", "");
-    config.drone.world_frame = readString(drone, "world_frame", "sim_drone/");
-    config.drone.lidar_frame = readString(drone, "lidar_frame", "sim_drone/");
-    config.drone.drone_frame = readString(drone, "drone_frame", "sim_drone/");
-    config.drone.update_rate = readDouble(drone, "update_rate", "sim_drone/");
-    config.drone.gravity = readDouble(drone, "gravity", "sim_drone/");
-    config.drone.drag_coefficient = readDouble(drone, "drag_coefficient", "sim_drone/");
-    config.drone.hover_duration = readDouble(drone, "hover_duration", "sim_drone/");
-    config.drone.min_attitude_control_altitude =
-        readDouble(drone, "min_attitude_control_altitude", "sim_drone/");
-    config.drone.initial_position = readVector3(drone, "initial_position", "sim_drone/");
-    config.drone.initial_rpy_deg = readVector3(drone, "initial_rpy_deg", "sim_drone/");
-    config.drone.lidar_mount_rpy_deg = readVector3(drone, "lidar_mount_rpy_deg", "sim_drone/");
-    const YAML::Node controller = requireMap(drone, "controller", "sim_drone/");
-    config.drone.cruise_speed = readDouble(controller, "cruise_speed", "sim_drone/controller/");
-    config.drone.distance_gain = readDouble(controller, "distance_gain", "sim_drone/controller/");
-    config.drone.velocity_gain = readDouble(controller, "velocity_gain", "sim_drone/controller/");
-    config.drone.attitude_gain = readDouble(controller, "attitude_gain", "sim_drone/controller/");
-    config.drone.max_thrust_to_weight =
-        readDouble(controller, "max_thrust_to_weight", "sim_drone/controller/");
-    config.drone.max_yaw_rate = readDouble(controller, "max_yaw_rate", "sim_drone/controller/");
-    config.drone.waypoints = readWaypoints(drone, "sim_drone/");
-    config.drone.lidar_marker = readMarker(drone, "lidar_marker", "sim_drone/");
-    config.drone.setpoint_marker = readMarker(drone, "setpoint_marker", "sim_drone/");
+    config.lidar = parseLidarParams(requireMap(root, "sim_lidar", ""), "sim_lidar/");
+    config.motion = parseMotionParams(requireMap(root, "sim_motion", ""), "sim_motion/");
+    config.drone = parseDroneParams(requireMap(root, "sim_drone", ""), "sim_drone/");
   } catch (const YAML::Exception& e) {
     throw std::runtime_error("Invalid parameters '" + path + "': " + e.what());
   } catch (const std::runtime_error& e) {

@@ -20,6 +20,11 @@ inline Eigen::Quaterniond quaternionFromRpy(const Eigen::Vector3d& rpy) {
   return quaternionFromRpy(rpy.x(), rpy.y(), rpy.z());
 }
 
+/// Same as quaternionFromRpy, with [roll, pitch, yaw] in degrees.
+inline Eigen::Quaterniond quaternionFromRpyDegrees(const Eigen::Vector3d& rpy_deg) {
+  return quaternionFromRpy(degToRad(rpy_deg.x()), degToRad(rpy_deg.y()), degToRad(rpy_deg.z()));
+}
+
 }  // namespace lidar_sim
 
 #endif  // LIDAR_SIM_MATH_UTILS_H

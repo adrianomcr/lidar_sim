@@ -82,7 +82,7 @@ LidarScanner::LidarScanner(const LidarConfig& config)
   }
 }
 
-void LidarScanner::permuteRangeNoise() const {
+void LidarScanner::permuteRangeNoise() {
   if (range_noise_.size() > 1) {
     std::shuffle(range_noise_.begin(), range_noise_.end(), range_noise_rng_);
   }
@@ -97,7 +97,7 @@ Eigen::Quaterniond unitQuaternion(const Eigen::Quaterniond& orientation) {
   return orientation.normalized();
 }
 
-/// Last sample at or before `time`, and the next one when the query falls between two samples.
+/// Advances `lower` to the last sample at or before `time`. Queries must not go back in time.
 void bracketPose(const std::vector<TimedPose>& poses, double time, std::size_t& lower) {
   while (lower + 1 < poses.size() && poses[lower + 1].time <= time) {
     ++lower;
@@ -125,7 +125,7 @@ TimedPose poseAt(const std::vector<TimedPose>& poses, double time, std::size_t l
 }  // namespace
 
 void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
-                        std::vector<LidarReturn>& returns) const {
+                        std::vector<LidarReturn>& returns) {
   if (poses.empty()) {
     throw std::invalid_argument("scan requires at least one pose");
   }
@@ -134,19 +134,19 @@ void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
       throw std::invalid_argument("scan poses must be ordered by time");
     }
   }
+  std::size_t lower = 0;
   // disable_skew holds the pose from the start of the revolution for every firing.
   if (poses.size() == 1 || config_.disable_skew) {
-    const TimedPose frozen = config_.disable_skew ? poseAt(poses, 0.0, 0) : poses.front();
-    scan(world, frozen.position, frozen.orientation, returns);
+    bracketPose(poses, 0.0, lower);
+    const TimedPose start = poseAt(poses, 0.0, lower);
+    scan(world, start.position, start.orientation, returns);
     return;
   }
-  permuteRangeNoise();
 
   // One pose per column. Rings inside a column share it: they are microseconds apart.
   // The point stored for a hit stays in this firing frame (range times the beam). Putting the
   // whole cloud in the time-0 frame without using these poses is what skews it.
   std::vector<ColumnFrame> columns(static_cast<std::size_t>(config_.num_azimuth_steps));
-  std::size_t lower = 0;
   for (int i = 0; i < config_.num_azimuth_steps; ++i) {
     bracketPose(poses, firing_times_[i], lower);
     const TimedPose firing = poseAt(poses, firing_times_[i], lower);
@@ -154,83 +154,45 @@ void LidarScanner::scan(const World& world, const std::vector<TimedPose>& poses,
     column.world_origin = firing.position;
     column.world_rotation = firing.orientation.toRotationMatrix();
   }
-
-  returns.resize(beam_directions_.size());
-  const int num_threads = config_.num_threads;
-  std::vector<std::thread> workers;
-  workers.reserve(num_threads - 1);
-  for (int t = 1; t < num_threads; ++t) {
-    const int first = t * config_.num_rings / num_threads;
-    const int last = (t + 1) * config_.num_rings / num_threads;
-    workers.emplace_back(&LidarScanner::scanMovingRings, this, std::cref(world),
-                         std::cref(columns), first, last, std::ref(returns));
-  }
-  scanMovingRings(world, columns, 0, config_.num_rings / num_threads, returns);
-  for (std::thread& worker : workers) {
-    worker.join();
-  }
+  castColumns(world, columns, returns);
 }
 
 void LidarScanner::scan(const World& world, const Eigen::Vector3d& position,
                         const Eigen::Quaterniond& orientation,
-                        std::vector<LidarReturn>& returns) const {
+                        std::vector<LidarReturn>& returns) {
+  ColumnFrame frame;
+  frame.world_origin = position;
+  frame.world_rotation = orientation.normalized().toRotationMatrix();
+  const std::vector<ColumnFrame> columns(static_cast<std::size_t>(config_.num_azimuth_steps),
+                                         frame);
+  castColumns(world, columns, returns);
+}
+
+void LidarScanner::castColumns(const World& world, const std::vector<ColumnFrame>& columns,
+                               std::vector<LidarReturn>& returns) {
   permuteRangeNoise();
   returns.resize(beam_directions_.size());
-  const Eigen::Matrix3d rotation = orientation.normalized().toRotationMatrix();
 
   // Each thread writes a disjoint set of rings, so the output needs no synchronization.
   const int num_threads = config_.num_threads;
+  const int num_rings = config_.num_rings;
   std::vector<std::thread> workers;
   workers.reserve(num_threads - 1);
   for (int t = 1; t < num_threads; ++t) {
-    const int first = t * config_.num_rings / num_threads;
-    const int last = (t + 1) * config_.num_rings / num_threads;
-    workers.emplace_back(&LidarScanner::scanRings, this, std::cref(world), std::cref(position),
-                         std::cref(rotation), first, last, std::ref(returns));
+    const int first = t * num_rings / num_threads;
+    const int last = (t + 1) * num_rings / num_threads;
+    workers.emplace_back(&LidarScanner::castRings, this, std::cref(world), std::cref(columns),
+                         first, last, std::ref(returns));
   }
-  scanRings(world, position, rotation, 0, config_.num_rings / num_threads, returns);
+  castRings(world, columns, 0, num_rings / num_threads, returns);
   for (std::thread& worker : workers) {
     worker.join();
   }
 }
 
-void LidarScanner::scanRings(const World& world, const Eigen::Vector3d& position,
-                             const Eigen::Matrix3d& rotation, int first_ring, int last_ring,
+void LidarScanner::castRings(const World& world, const std::vector<ColumnFrame>& columns,
+                             int first_ring, int last_ring,
                              std::vector<LidarReturn>& returns) const {
-  const int num_rings = config_.num_rings;
-  for (int i = 0; i < config_.num_azimuth_steps; ++i) {
-    for (int ring = first_ring; ring < last_ring; ++ring) {
-      const std::size_t index = static_cast<std::size_t>(i) * num_rings + ring;
-      const Eigen::Vector3d& beam = beam_directions_[index];
-      const double distance = world.castRay(position, rotation * beam);
-
-      LidarReturn& hit = returns[index];
-      hit.valid = distance > config_.min_range && distance < config_.max_range;
-      if (!hit.valid) {
-        continue;
-      }
-      double range = distance;
-      if (!range_noise_.empty()) {
-        range += range_noise_[index];
-        if (!(range > config_.min_range && range < config_.max_range)) {
-          hit.valid = false;
-          continue;
-        }
-      }
-      hit.point = range * beam;
-      hit.distance = static_cast<float>(range);
-      hit.azimuth = azimuths_[i];
-      hit.intensity = config_.intensity;
-      hit.ring = static_cast<std::uint16_t>(ring);
-      // The whole cloud was measured from the pose at the start of the revolution.
-      hit.time = config_.disable_skew ? 0.0 : firing_times_[i] + ring * ring_time_step_;
-    }
-  }
-}
-
-void LidarScanner::scanMovingRings(const World& world, const std::vector<ColumnFrame>& columns,
-                                   int first_ring, int last_ring,
-                                   std::vector<LidarReturn>& returns) const {
   const int num_rings = config_.num_rings;
   for (int i = 0; i < config_.num_azimuth_steps; ++i) {
     const ColumnFrame& column = columns[static_cast<std::size_t>(i)];
@@ -259,7 +221,8 @@ void LidarScanner::scanMovingRings(const World& world, const std::vector<ColumnF
       hit.azimuth = azimuths_[i];
       hit.intensity = config_.intensity;
       hit.ring = static_cast<std::uint16_t>(ring);
-      hit.time = firing_times_[i] + ring * ring_time_step_;
+      // disable_skew measures the whole cloud from the pose at the start of the revolution.
+      hit.time = config_.disable_skew ? 0.0 : firing_times_[i] + ring * ring_time_step_;
     }
   }
 }

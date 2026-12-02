@@ -2,7 +2,6 @@
 #define LIDAR_SIM_WORLD_H
 
 #include <memory>
-#include <string>
 #include <vector>
 
 #include <Eigen/Core>
@@ -12,6 +11,7 @@
 namespace lidar_sim {
 
 /// Collection of primitives that make up the simulated scene.
+/// See world_file.h to build one from a world file.
 class World {
  public:
   void add(std::unique_ptr<Primitive> primitive) { primitives_.push_back(std::move(primitive)); }
@@ -26,10 +26,6 @@ class World {
  private:
   std::vector<std::unique_ptr<Primitive>> primitives_;
 };
-
-/// Builds a world from a YAML world description (see config/world.yaml for the format).
-/// @throws std::runtime_error if the file cannot be read or an object is malformed.
-World loadWorldFile(const std::string& path);
 
 }  // namespace lidar_sim
 

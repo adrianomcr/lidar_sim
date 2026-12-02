@@ -90,7 +90,7 @@ class SimulationSession {
   SimulationConfig config_;
   MotionMode mode_ = MotionMode::Static;
   std::shared_ptr<const World> world_;
-  std::shared_ptr<const LidarScanner> scanner_;
+  std::unique_ptr<LidarScanner> scanner_;
   std::unique_ptr<MotionSimulator> motion_;
   std::unique_ptr<DroneSimulator> drone_;
   std::unique_ptr<CircularTrajectory> circle_;

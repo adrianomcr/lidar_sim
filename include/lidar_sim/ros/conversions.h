@@ -7,13 +7,13 @@
 #include <Eigen/Geometry>
 #include <geometry_msgs/TransformStamped.h>
 #include <nav_msgs/Odometry.h>
-#include <ros/node_handle.h>
 #include <sensor_msgs/Imu.h>
 #include <sensor_msgs/PointCloud2.h>
 #include <visualization_msgs/Marker.h>
 
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/motion/rigid_body.h"
+#include "lidar_sim/sim_config.h"
 
 namespace lidar_sim {
 
@@ -49,10 +49,9 @@ geometry_msgs::TransformStamped toTransformMsg(const Eigen::Vector3d& position,
                                                const std::string& child_frame_id,
                                                const ros::Time& stamp);
 
-/// Marker whose scale and color come from the parameters `<name>/scale` ([x, y, z]) and
-/// `<name>/color` ([r, g, b, a]).
-visualization_msgs::Marker makeMarker(const ros::NodeHandle& nh, const std::string& name,
-                                      int type, const std::string& frame_id);
+/// Marker in namespace `name` with the scale and color of `style`.
+visualization_msgs::Marker makeMarker(const MarkerStyle& style, const std::string& name, int type,
+                                      const std::string& frame_id);
 
 void setMarkerPose(const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation,
                    visualization_msgs::Marker& marker);

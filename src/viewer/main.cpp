@@ -11,11 +11,10 @@
 #include <QTimer>
 
 #include "lidar_sim/lidar_scanner.h"
-#include "lidar_sim/math_utils.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
 #include "lidar_sim/sim_config.h"
-#include "lidar_sim/world.h"
+#include "lidar_sim/world_file.h"
 #include "main_window.h"
 #include "scene_mesh.h"
 
@@ -100,17 +99,14 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
             again.drone.waypoints.front().yaw_deg);
     }
 
-    const lidar_sim::SceneMesh mesh = lidar_sim::buildSceneMesh(world_path);
+    const std::vector<lidar_sim::PrimitiveSpec> objects = lidar_sim::loadWorldSpec(world_path);
+    const lidar_sim::SceneMesh mesh = lidar_sim::buildSceneMesh(objects);
     const std::size_t vertices = mesh.opaqueVertexCount() + mesh.planeVertexCount();
-    const lidar_sim::World world = lidar_sim::loadWorldFile(world_path);
-    lidar_sim::LidarScanner scanner(config.lidarConfig());
+    const lidar_sim::World world = lidar_sim::buildWorld(objects);
+    lidar_sim::LidarScanner scanner(config.lidar.scannerConfig());
     std::vector<lidar_sim::LidarReturn> returns;
     const auto started = std::chrono::steady_clock::now();
-    const Eigen::Quaterniond orientation =
-        lidar_sim::quaternionFromRpy(lidar_sim::degToRad(config.lidar.initial_rpy_deg.x()),
-                                     lidar_sim::degToRad(config.lidar.initial_rpy_deg.y()),
-                                     lidar_sim::degToRad(config.lidar.initial_rpy_deg.z()));
-    scanner.scan(world, config.lidar.initial_position, orientation, returns);
+    scanner.scan(world, config.lidar.initial_position, config.lidar.initialOrientation(), returns);
     const double scan_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
             .count();
@@ -119,8 +115,8 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
       valid += hit.valid ? 1 : 0;
     }
 
-    lidar_sim::MotionSimulator motion(config.motionConfig());
-    lidar_sim::DroneSimulator drone(config.droneConfig());
+    lidar_sim::MotionSimulator motion(config.motion.simulatorConfig());
+    lidar_sim::DroneSimulator drone(config.drone.simulatorConfig());
     for (int step = 0; step < 5; ++step) {
       motion.step(0.02 * (step + 1), 0.02);
       drone.step(0.02 * (step + 1), 0.02);
