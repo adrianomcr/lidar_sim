@@ -1,6 +1,6 @@
 <launch>
-  <!-- Scene seen by the LiDAR and runtime parameters of every node. -->
-  <arg name="world" default="$(find lidar_sim)/config/world.yaml"/>
+  <!-- Scene seen by the LiDAR (any file in config/worlds) and runtime parameters of every node. -->
+  <arg name="world" default="$(find lidar_sim)/config/worlds/hangar_airplane.yaml"/>
   <arg name="params" default="$(find lidar_sim)/config/params.yaml"/>
   <!-- Node that moves the LiDAR: sim_drone (waypoint mission) or sim_motion (circle). -->
   <arg name="motion" default="sim_drone"/>

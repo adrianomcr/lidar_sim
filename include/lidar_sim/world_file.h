@@ -10,7 +10,7 @@
 
 namespace lidar_sim {
 
-/// One object of a world file (see config/world.yaml for the format).
+/// One object of a world file (see config/worlds/ for examples of the format).
 ///
 /// The ray caster (`buildWorld`) and the viewer's tessellation read the same validated list,
 /// so both always see the same scene.

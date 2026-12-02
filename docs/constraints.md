@@ -60,9 +60,9 @@ opens it: the sensor sees the inside through the opening.
 
 The cost is one dot product per constraint per candidate hit, so constraints are cheap.
 
-## Examples from the example scene
+## Examples from the example scenes
 
-All of these are in `config/world.yaml` (built by `scripts/create_world.py`).
+These are in `config/worlds/hangar_airplane.yaml` (built by `scripts/create_worlds.py`).
 
 | Object | Constraints (local frame) | Kept region | Result |
 | --- | --- | --- | --- |
@@ -73,6 +73,20 @@ All of these are in `config/world.yaml` (built by `scripts/create_world.py`).
 | Tube (cylinder, $\rho = 0.5$) | $z > -1$, $z < 5$, and $n = (0, 1, -0.2)$, $p_0 = (0, -0.25, 0)$ | $-1 < z < 5$ and $y > 0.2 z - 0.25$ | Finite tube sliced obliquely, so part of the wall is missing and the inside is visible |
 | Dome (ellipsoid) | $n = (-0.4, 0, 1)$, $p_0 = 0$ | $z > 0.4 x$ | Half shell cut by a tilted plane through the center |
 | Cap (sphere) | $n = (0, 0.4, 1)$, $p_0 = 0$ | $0.4 y + z > 0$ | Hemisphere bounded by a tilted plane |
+
+`config/worlds/room_primitives.yaml` gathers the common cuts in a 30 m × 20 m × 10 m room:
+
+| Object | Constraints (local frame) | Kept region | Result |
+| --- | --- | --- | --- |
+| Walls and ceiling (planes) | Four per plane | A rectangle | The room is closed by finite patches, not infinite planes |
+| Wall with window (4 planes) | One rectangle per copy | The wall minus $-3 < x < 3$, $3 < z < 6$ | A window, through which the floor and a tree outside are seen |
+| Bowl (sphere) | $n = (0, 0, -1)$, $p_0 = 0$ | $z < 0$ | Lower hemisphere, open at the top |
+| Horizontal pipe (cylinder) | $z > -4$, $z < 4$ | $\lvert z \rvert < 4$ | 8 m pipe |
+| Post (cylinder) | $n = (1, 0, -1)$, $p_0 = (0, 0, 2.5)$ | $z < x + 2.5$ | Post with a slanted top, standing on the floor |
+| Traffic cone (cone, apex at 1.5 m) | $z > -1.5$, $z < 0$ | $-1.5 < z < 0$ | Lower nappe, from the apex to the floor |
+| Funnel (cone, apex on the floor) | $z > 0$, $z < 1.5$ | $0 < z < 1.5$ | Upper nappe, open at the top |
+| Half shell (ellipsoid) | $n = (-1, 0, 0)$, $p_0 = 0$ | $x < 0$ | Open side facing the room center |
+| Triangular sign (plane) | $x < 1$; $n = (1, \mp 2, 0)$, $p_0 = (1, \pm 1, 0)$ | Intersection of three half-planes | Triangle with a 2 m base |
 
 ## Recipes
 
@@ -139,4 +153,5 @@ $|x| < a$, $|y| < b$ in the wall's local frame:
 | Bottom | $-a < x < a$, $y < -b$ |
 | Top | $-a < x < a$, $y > b$ |
 
-Generate repetitive cases like these in `scripts/create_world.py` with a loop rather than by hand.
+Generate repetitive cases like these in `scripts/create_worlds.py` with a loop rather than by
+hand; `add_room()` builds the window wall this way.
