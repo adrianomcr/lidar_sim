@@ -8,6 +8,7 @@ namespace lidar_sim {
 /// Sphere centered at the local origin. The orientation only matters for plane constraints.
 class Sphere : public Primitive {
  public:
+  /// @throws std::invalid_argument if `radius` is not positive.
   Sphere(const Eigen::Vector3d& center, const Eigen::Quaterniond& orientation, double radius);
 
  protected:

@@ -5,8 +5,6 @@
 #include <cmath>
 #include <utility>
 
-#include "lidar_sim/math_utils.h"
-
 namespace lidar_sim {
 namespace {
 
@@ -82,16 +80,16 @@ void SimulationSession::start(const SimulationConfig& config, MotionMode mode,
     throw std::invalid_argument("Load a world file first");
   }
   // Construct before stopping the run that is already on screen. A bad edit then leaves it going.
-  auto scanner = std::make_shared<const LidarScanner>(config.lidarConfig());
+  auto scanner = std::make_unique<LidarScanner>(config.lidar.scannerConfig());
   std::unique_ptr<MotionSimulator> motion;
   std::unique_ptr<DroneSimulator> drone;
   std::unique_ptr<CircularTrajectory> circle;
   if (mode == MotionMode::Circle) {
-    const MotionSimulator::Config motion_config = config.motionConfig();
+    const MotionSimulator::Config motion_config = config.motion.simulatorConfig();
     motion = std::make_unique<MotionSimulator>(motion_config);
     circle = std::make_unique<CircularTrajectory>(motion_config.trajectory);
   } else if (mode == MotionMode::Drone) {
-    drone = std::make_unique<DroneSimulator>(config.droneConfig());
+    drone = std::make_unique<DroneSimulator>(config.drone.simulatorConfig());
   }
 
   stop();
@@ -257,12 +255,12 @@ void SimulationSession::threadMain() {
 
 void SimulationSession::rebuildMotion() {
   if (mode_ == MotionMode::Circle) {
-    const MotionSimulator::Config motion_config = config_.motionConfig();
+    const MotionSimulator::Config motion_config = config_.motion.simulatorConfig();
     motion_ = std::make_unique<MotionSimulator>(motion_config);
     circle_ = std::make_unique<CircularTrajectory>(motion_config.trajectory);
     drone_.reset();
   } else if (mode_ == MotionMode::Drone) {
-    drone_ = std::make_unique<DroneSimulator>(config_.droneConfig());
+    drone_ = std::make_unique<DroneSimulator>(config_.drone.simulatorConfig());
     motion_.reset();
     circle_.reset();
   }
@@ -322,9 +320,7 @@ Eigen::Quaterniond SimulationSession::sensorOrientation() const {
   if (mode_ == MotionMode::Drone) {
     return drone_->imu().orientation;
   }
-  return quaternionFromRpy(degToRad(config_.lidar.initial_rpy_deg.x()),
-                           degToRad(config_.lidar.initial_rpy_deg.y()),
-                           degToRad(config_.lidar.initial_rpy_deg.z()));
+  return config_.lidar.initialOrientation();
 }
 
 void SimulationSession::storeScan(const Eigen::Vector3d& position,

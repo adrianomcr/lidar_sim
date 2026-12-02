@@ -4,15 +4,12 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 #include <string>
-
-#include <yaml-cpp/yaml.h>
-
-#include "lidar_sim/math_utils.h"
 
 namespace lidar_sim {
 namespace {
+
+using Type = PrimitiveSpec::Type;
 
 struct HalfSpace {
   Eigen::Vector3d normal = Eigen::Vector3d::Zero();
@@ -20,7 +17,7 @@ struct HalfSpace {
 };
 
 struct DrawObject {
-  std::string type;
+  Type type = Type::Plane;
   std::string description;
   Eigen::Vector3d center = Eigen::Vector3d::Zero();
   Eigen::Matrix3d rotation = Eigen::Matrix3d::Identity();
@@ -86,23 +83,20 @@ struct MeshAccum {
   }
 };
 
-Eigen::Vector3d readVector3(const YAML::Node& node, const std::string& key) {
-  const YAML::Node value = node[key];
-  if (!value || !value.IsSequence() || value.size() != 3) {
-    throw std::runtime_error("'" + key + "' must be a list of 3 numbers");
+DrawObject toDrawObject(const PrimitiveSpec& spec) {
+  DrawObject object;
+  object.type = spec.type;
+  object.description = spec.description;
+  object.center = spec.center;
+  object.rotation = spec.orientation.normalized().toRotationMatrix();
+  object.radius = spec.radius;
+  object.slope = spec.slope;
+  object.size = spec.size;
+  for (const PrimitiveSpec::Constraint& constraint : spec.constraints) {
+    object.constraints.push_back(
+        HalfSpace{constraint.normal, constraint.normal.dot(constraint.point)});
   }
-  return Eigen::Vector3d(value[0].as<double>(), value[1].as<double>(), value[2].as<double>());
-}
-
-double readPositive(const YAML::Node& node, const std::string& key) {
-  if (!node[key]) {
-    throw std::runtime_error("missing '" + key + "'");
-  }
-  const double value = node[key].as<double>();
-  if (!(value > 0.0)) {
-    throw std::runtime_error("'" + key + "' must be positive");
-  }
-  return value;
+  return object;
 }
 
 bool contains(const std::vector<HalfSpace>& constraints, const Eigen::Vector3d& point) {
@@ -386,17 +380,17 @@ void addEllipsoid(const DrawObject& object, const Eigen::Vector3d& semi_axes, Me
 void expandFiniteBounds(const std::vector<DrawObject>& objects, Bounds& bounds) {
   for (const DrawObject& object : objects) {
     bounds.add(object.center);
-    if (object.type == "sphere") {
+    if (object.type == Type::Sphere) {
       bounds.add(object.center + Eigen::Vector3d::Constant(object.radius));
       bounds.add(object.center - Eigen::Vector3d::Constant(object.radius));
-    } else if (object.type == "ellipsoid") {
+    } else if (object.type == Type::Ellipsoid) {
       Eigen::Vector3d half = Eigen::Vector3d::Zero();
       for (int axis = 0; axis < 3; ++axis) {
         half += object.rotation.col(axis).cwiseAbs() * object.size[axis];
       }
       bounds.add(object.center + half);
       bounds.add(object.center - half);
-    } else if (object.type == "cylinder") {
+    } else if (object.type == Type::Cylinder) {
       const Eigen::Vector3d axis = object.rotation.col(2);
       const Eigen::Vector3d side = axis.unitOrthogonal();
       const Eigen::Vector3d other = axis.cross(side).normalized();
@@ -419,77 +413,13 @@ void expandFiniteBounds(const std::vector<DrawObject>& objects, Bounds& bounds) 
   }
 }
 
-std::runtime_error objectError(std::size_t index, const YAML::Node& object,
-                               const std::string& message) {
-  std::string name = "objects[" + std::to_string(index) + "]";
-  if (object["description"]) {
-    name += " (" + object["description"].as<std::string>() + ")";
-  }
-  return std::runtime_error(name + ": " + message);
-}
-
 }  // namespace
 
-SceneMesh buildSceneMesh(const std::string& world_path) {
-  YAML::Node root;
-  try {
-    root = YAML::LoadFile(world_path);
-  } catch (const YAML::Exception& e) {
-    throw std::runtime_error("Cannot read world file '" + world_path + "': " + e.what());
-  }
-  const YAML::Node objects = root["objects"];
-  if (!objects || !objects.IsSequence()) {
-    throw std::runtime_error("World file '" + world_path + "' must contain an 'objects' list");
-  }
-
+SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects) {
   std::vector<DrawObject> drawables;
   drawables.reserve(objects.size());
-  for (std::size_t i = 0; i < objects.size(); ++i) {
-    const YAML::Node node = objects[i];
-    try {
-      if (!node["type"]) {
-        throw std::runtime_error("missing 'type'");
-      }
-      DrawObject object;
-      object.type = node["type"].as<std::string>();
-      if (node["description"]) {
-        object.description = node["description"].as<std::string>();
-      }
-      object.center = readVector3(node, "center");
-      if (node["angles"]) {
-        const Eigen::Vector3d angles = readVector3(node, "angles");
-        object.rotation = quaternionFromRpy(angles).normalized().toRotationMatrix();
-      }
-      if (object.type == "sphere" || object.type == "cylinder") {
-        object.radius = readPositive(node, "radius");
-      } else if (object.type == "cone") {
-        object.slope = readPositive(node, "slope");
-      } else if (object.type == "ellipsoid") {
-        object.size = readVector3(node, "size");
-        if ((object.size.array() <= 0.0).any()) {
-          throw std::runtime_error("'size' must be positive");
-        }
-      } else if (object.type != "plane") {
-        throw std::runtime_error("unknown type '" + object.type + "'");
-      }
-      if (node["plane_constraints"]) {
-        const YAML::Node constraints = node["plane_constraints"];
-        if (!constraints.IsSequence()) {
-          throw std::runtime_error("'plane_constraints' must be a list");
-        }
-        for (const YAML::Node& constraint : constraints) {
-          const Eigen::Vector3d normal = readVector3(constraint, "normal");
-          const Eigen::Vector3d point = readVector3(constraint, "point");
-          if (normal.norm() == 0.0) {
-            throw std::runtime_error("constraint normal must be non-zero");
-          }
-          object.constraints.push_back(HalfSpace{normal, normal.dot(point)});
-        }
-      }
-      drawables.push_back(std::move(object));
-    } catch (const std::exception& e) {
-      throw objectError(i, node, e.what());
-    }
+  for (const PrimitiveSpec& spec : objects) {
+    drawables.push_back(toDrawObject(spec));
   }
 
   Bounds scene;
@@ -503,7 +433,7 @@ SceneMesh buildSceneMesh(const std::string& world_path) {
   // a constraint cuts them. Cylinders stay blue-gray and cones a muted purple. Spheres and
   // ellipsoids use a warm base that shifts a little with the object description.
   for (const DrawObject& object : drawables) {
-    if (object.type == "plane") {
+    if (object.type == Type::Plane) {
       planes.rotation = object.rotation;
       planes.center = object.center;
       planes.color = object.constraints.empty() ? Eigen::Vector3f(0.62f, 0.66f, 0.72f)
@@ -512,16 +442,16 @@ SceneMesh buildSceneMesh(const std::string& world_path) {
     } else {
       opaque.rotation = object.rotation;
       opaque.center = object.center;
-      if (object.type == "sphere") {
+      if (object.type == Type::Sphere) {
         opaque.color = hashColor(object.description, Eigen::Vector3f(0.82f, 0.48f, 0.28f));
         addEllipsoid(object, Eigen::Vector3d::Constant(object.radius), opaque);
-      } else if (object.type == "ellipsoid") {
+      } else if (object.type == Type::Ellipsoid) {
         opaque.color = hashColor(object.description, Eigen::Vector3f(0.74f, 0.58f, 0.34f));
         addEllipsoid(object, object.size, opaque);
-      } else if (object.type == "cylinder") {
+      } else if (object.type == Type::Cylinder) {
         opaque.color = hashColor(object.description, Eigen::Vector3f(0.42f, 0.52f, 0.60f));
         addCylinder(object, scene, opaque);
-      } else if (object.type == "cone") {
+      } else if (object.type == Type::Cone) {
         opaque.color = hashColor(object.description, Eigen::Vector3f(0.55f, 0.46f, 0.68f));
         addCone(object, scene, opaque);
       }

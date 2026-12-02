@@ -1,20 +1,20 @@
 #ifndef LIDAR_SIM_ROS_DRONE_SIM_NODE_H
 #define LIDAR_SIM_ROS_DRONE_SIM_NODE_H
 
-#include <string>
-
 #include <ros/ros.h>
 #include <visualization_msgs/Marker.h>
 
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/ros/lidar_state_publisher.h"
+#include "lidar_sim/sim_config.h"
 
 namespace lidar_sim {
 
 /// ROS front end of DroneSimulator.
 ///
 /// Besides the LiDAR state, publishes the drone ground truth on `drone_odom_gt` and the active
-/// waypoint on `marker_setpoint`.
+/// waypoint on `marker_setpoint`. Parameters are the `sim_drone` section of config/params.yaml,
+/// read from the private namespace.
 class DroneSimNode {
  public:
   /// @throws std::runtime_error on missing or invalid parameters.
@@ -26,8 +26,7 @@ class DroneSimNode {
  private:
   void publish(const ros::Time& stamp);
 
-  double update_rate_;
-  std::string drone_frame_;
+  SimulationConfig::Drone params_;
   DroneSimulator simulator_;
   LidarStatePublisher publisher_;
   ros::Publisher drone_odometry_pub_;

@@ -37,7 +37,7 @@ class DroneSimulator {
 
   const RigidBodyState& state() const { return state_; }
   const ImuMeasurement& imu() const { return imu_; }
-  const Waypoint& target() const { return *target_; }
+  const Waypoint& target() const { return target_; }
 
  private:
   Config config_;
@@ -45,7 +45,7 @@ class DroneSimulator {
   QuadrotorController controller_;
   RigidBodyState state_;
   ImuMeasurement imu_;
-  const Waypoint* target_;
+  Waypoint target_;
 };
 
 }  // namespace lidar_sim

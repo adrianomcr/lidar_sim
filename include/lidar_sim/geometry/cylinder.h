@@ -9,6 +9,7 @@ namespace lidar_sim {
 /// Use plane constraints to bound its length.
 class Cylinder : public Primitive {
  public:
+  /// @throws std::invalid_argument if `radius` is not positive.
   Cylinder(const Eigen::Vector3d& center, const Eigen::Quaterniond& orientation, double radius);
 
  protected:

@@ -5,10 +5,12 @@
 
 #include "lidar_sim/motion/motion_simulator.h"
 #include "lidar_sim/ros/lidar_state_publisher.h"
+#include "lidar_sim/sim_config.h"
 
 namespace lidar_sim {
 
 /// ROS front end of MotionSimulator: moves the LiDAR along a circle and publishes its state.
+/// Parameters are the `sim_motion` section of config/params.yaml, read from the private namespace.
 class MotionSimNode {
  public:
   /// @throws std::runtime_error on missing or invalid parameters.
@@ -18,7 +20,7 @@ class MotionSimNode {
   void run();
 
  private:
-  double update_rate_;
+  SimulationConfig::Motion params_;
   MotionSimulator simulator_;
   LidarStatePublisher publisher_;
 };

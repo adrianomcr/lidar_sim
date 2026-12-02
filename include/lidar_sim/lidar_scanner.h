@@ -62,6 +62,8 @@ struct LidarReturn {
 /// By default the beams sweep clockwise when seen from above, a negative rotation about +z.
 /// `LidarConfig::counterclockwise` reverses that. Returns are ordered by azimuth step first and
 /// ring second: index = azimuth_step * num_rings + ring.
+///
+/// `scan` is not const: every call reshuffles the range noise. Use one scanner per thread.
 class LidarScanner {
  public:
   /// @throws std::invalid_argument if the configuration is inconsistent.
@@ -72,7 +74,7 @@ class LidarScanner {
   /// @param orientation Rotation from the sensor frame to the world frame.
   /// @param returns     Resized to num_azimuth_steps * num_rings and overwritten.
   void scan(const World& world, const Eigen::Vector3d& position,
-            const Eigen::Quaterniond& orientation, std::vector<LidarReturn>& returns) const;
+            const Eigen::Quaterniond& orientation, std::vector<LidarReturn>& returns);
 
   /// Simulates one revolution whose pose changes with time.
   ///
@@ -89,7 +91,7 @@ class LidarScanner {
   /// `x(time) + R(time) * point` and expresses it in one frame.
   /// @throws std::invalid_argument if `poses` is empty or not ordered by time.
   void scan(const World& world, const std::vector<TimedPose>& poses,
-            std::vector<LidarReturn>& returns) const;
+            std::vector<LidarReturn>& returns);
 
   const LidarConfig& config() const { return config_; }
 
@@ -100,19 +102,19 @@ class LidarScanner {
     Eigen::Matrix3d world_rotation = Eigen::Matrix3d::Identity();  ///< Firing sensor to world.
   };
 
-  void permuteRangeNoise() const;
+  void permuteRangeNoise();
 
-  void scanRings(const World& world, const Eigen::Vector3d& position,
-                 const Eigen::Matrix3d& rotation, int first_ring, int last_ring,
-                 std::vector<LidarReturn>& returns) const;
+  /// Casts every beam, column i from `columns[i]`, split across the worker threads.
+  void castColumns(const World& world, const std::vector<ColumnFrame>& columns,
+                   std::vector<LidarReturn>& returns);
 
-  void scanMovingRings(const World& world, const std::vector<ColumnFrame>& columns,
-                       int first_ring, int last_ring, std::vector<LidarReturn>& returns) const;
+  void castRings(const World& world, const std::vector<ColumnFrame>& columns, int first_ring,
+                 int last_ring, std::vector<LidarReturn>& returns) const;
 
   LidarConfig config_;
   /// One Gaussian sample per beam, drawn at construction. Each scan shuffles it.
-  mutable std::vector<double> range_noise_;
-  mutable std::mt19937 range_noise_rng_;
+  std::vector<double> range_noise_;
+  std::mt19937 range_noise_rng_;
   std::vector<Eigen::Vector3d> beam_directions_;  ///< Unit beam directions in the sensor frame.
   std::vector<float> azimuths_;                   ///< Azimuth of each azimuth step.
   std::vector<double> firing_times_;              ///< Time of ring 0 at each azimuth step [s].

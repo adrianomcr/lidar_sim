@@ -34,6 +34,7 @@
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
+#include "lidar_sim/world_file.h"
 #include "scene_mesh.h"
 #include "scene_view.h"
 
@@ -628,15 +629,15 @@ void MainWindow::validate(const SimulationConfig& config) const {
       throw std::runtime_error(std::string(name) + ": " + error.what());
     }
   };
-  check("LiDAR", [&] { LidarScanner scanner(config.lidarConfig()); });
+  check("LiDAR", [&] { LidarScanner scanner(config.lidar.scannerConfig()); });
   if (!(config.motion.update_rate > 0.0)) {
     throw std::runtime_error("Circle: update_rate must be positive");
   }
   if (!(config.drone.update_rate > 0.0)) {
     throw std::runtime_error("Drone: update_rate must be positive");
   }
-  check("Circle", [&] { MotionSimulator simulator(config.motionConfig()); });
-  check("Drone", [&] { DroneSimulator simulator(config.droneConfig()); });
+  check("Circle", [&] { MotionSimulator simulator(config.motion.simulatorConfig()); });
+  check("Drone", [&] { DroneSimulator simulator(config.drone.simulatorConfig()); });
 }
 
 void MainWindow::applyWithWorld(const std::shared_ptr<const World>& world) {
@@ -670,8 +671,9 @@ void MainWindow::loadFiles(const QString& world_path, const QString& params_path
   params_path_->setText(params_path);
   try {
     SimulationConfig config = loadSimulationConfig(params_path.toStdString());
-    auto world = std::make_shared<const World>(loadWorldFile(world_path.toStdString()));
-    SceneMesh mesh = buildSceneMesh(world_path.toStdString());
+    const std::vector<PrimitiveSpec> objects = loadWorldSpec(world_path.toStdString());
+    auto world = std::make_shared<const World>(buildWorld(objects));
+    SceneMesh mesh = buildSceneMesh(objects);
     fillForm(config);
     loaded_config_ = std::move(config);
     bounds_min_ = mesh.bounds_min;
@@ -688,8 +690,9 @@ void MainWindow::loadFiles(const QString& world_path, const QString& params_path
 void MainWindow::reloadWorld() {
   try {
     const QString path = world_path_->text();
-    auto world = std::make_shared<const World>(loadWorldFile(path.toStdString()));
-    SceneMesh mesh = buildSceneMesh(path.toStdString());
+    const std::vector<PrimitiveSpec> objects = loadWorldSpec(path.toStdString());
+    auto world = std::make_shared<const World>(buildWorld(objects));
+    SceneMesh mesh = buildSceneMesh(objects);
     applyWithWorld(world);
     bounds_min_ = mesh.bounds_min;
     bounds_max_ = mesh.bounds_max;

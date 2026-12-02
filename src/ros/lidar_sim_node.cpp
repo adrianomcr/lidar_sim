@@ -3,53 +3,89 @@
 #include <algorithm>
 #include <iterator>
 
-#include "lidar_sim/math_utils.h"
 #include "lidar_sim/ros/conversions.h"
 #include "lidar_sim/ros/params.h"
+#include "lidar_sim/world_file.h"
 
 namespace lidar_sim {
 
 namespace {
 
-LidarConfig readLidarConfig(const ros::NodeHandle& pnh) {
-  LidarConfig config;
-  config.scan_rate = getRequiredParam<double>(pnh, "scan_rate");
-  config.num_azimuth_steps = getRequiredParam<int>(pnh, "num_azimuth_steps");
-  config.num_rings = getRequiredParam<int>(pnh, "num_rings");
-  config.min_elevation = degToRad(getRequiredParam<double>(pnh, "min_elevation_deg"));
-  config.max_elevation = degToRad(getRequiredParam<double>(pnh, "max_elevation_deg"));
-  config.min_range = getRequiredParam<double>(pnh, "min_range");
-  config.max_range = getRequiredParam<double>(pnh, "max_range");
-  config.range_noise_stddev = getRequiredParam<double>(pnh, "range_noise_stddev");
-  config.counterclockwise = getRequiredParam<bool>(pnh, "counterclockwise");
-  config.azimuth_offset = degToRad(getRequiredParam<double>(pnh, "azimuth_offset_deg"));
-  config.disable_skew = getRequiredParam<bool>(pnh, "disable_skew");
-  config.intensity = static_cast<float>(getRequiredParam<double>(pnh, "intensity"));
-  config.num_threads = getRequiredParam<int>(pnh, "num_threads");
-  return config;
-}
+/// Ray-cast time and publication latency of the clouds, logged once per second.
+///
+/// t1 is the scan start, t2 the scan end, t3 the publication. The header stamp is t1. The ray
+/// cast runs from t2 to t3 and must finish inside one period or the next revolution starts late.
+class ScanTimingStats {
+ public:
+  explicit ScanTimingStats(double scan_period) : scan_period_(scan_period) { reset(); }
+
+  /// @param compute_time Wall time spent casting and publishing [s].
+  /// @param stamp_age    Time from the header stamp to publication [s].
+  /// @param started_late Time from the end of the revolution to the start of the cast [s].
+  void add(double compute_time, double stamp_age, double started_late) {
+    ++count_;
+    compute_sum_ += compute_time;
+    compute_max_ = std::max(compute_max_, compute_time);
+    age_sum_ += stamp_age;
+    age_max_ = std::max(age_max_, stamp_age);
+    late_max_ = std::max(late_max_, started_late);
+    ROS_DEBUG("Scan period %.4f s, compute %.4f s, stamp age %.4f s, started %.4f s after t2",
+              scan_period_, compute_time, stamp_age, started_late);
+    if (compute_time > scan_period_) {
+      ++overruns_;
+      ROS_WARN_THROTTLE(1.0,
+                        "Scan compute %.3f s exceeds the %.3f s period, so the next revolution "
+                        "starts late",
+                        compute_time, scan_period_);
+    }
+    if ((ros::WallTime::now() - window_start_).toSec() >= 1.0) {
+      ROS_INFO("Scan timing: period %.3f s | compute mean %.3f s max %.3f s (%.0f%% of period) | "
+               "stamp age at publish mean %.3f s max %.3f s | started late by up to %.3f s | "
+               "%d scans, %d over period",
+               scan_period_, compute_sum_ / count_, compute_max_,
+               100.0 * compute_max_ / scan_period_, age_sum_ / count_, age_max_,
+               std::max(0.0, late_max_), count_, overruns_);
+      reset();
+    }
+  }
+
+ private:
+  void reset() {
+    window_start_ = ros::WallTime::now();
+    count_ = 0;
+    overruns_ = 0;
+    compute_sum_ = 0.0;
+    compute_max_ = 0.0;
+    age_sum_ = 0.0;
+    age_max_ = 0.0;
+    late_max_ = 0.0;
+  }
+
+  double scan_period_;
+  ros::WallTime window_start_;
+  int count_ = 0;
+  int overruns_ = 0;
+  double compute_sum_ = 0.0;
+  double compute_max_ = 0.0;
+  double age_sum_ = 0.0;
+  double age_max_ = 0.0;
+  double late_max_ = 0.0;
+};
 
 }  // namespace
 
 LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
-    : world_(loadWorldFile(getRequiredParam<std::string>(pnh, "world_file"))),
-      scanner_(readLidarConfig(pnh)),
-      world_frame_(getRequiredParam<std::string>(pnh, "world_frame")),
-      lidar_frame_(getRequiredParam<std::string>(pnh, "lidar_frame")),
-      position_(getVector3Param(pnh, "initial_position")),
-      orientation_(getRpyDegParam(pnh, "initial_rpy_deg")) {
-  pnh.param("tf_child_frame", tf_child_frame_, lidar_frame_);
-  if (tf_child_frame_.empty()) {
-    tf_child_frame_ = lidar_frame_;
-  }
-  std::string point_time_name = "sim";
-  pnh.param("point_time", point_time_name, point_time_name);
-  point_time_ = pointTimeFormatFromName(point_time_name);
-  ROS_INFO("Loaded %zu objects from %s", world_.size(),
-           getRequiredParam<std::string>(pnh, "world_file").c_str());
-  ROS_INFO("Point cloud frame is %s; ground-truth TF is %s -> %s", lidar_frame_.c_str(),
-           world_frame_.c_str(), tf_child_frame_.c_str());
-  ROS_INFO("Point time format is %s", point_time_name.c_str());
+    : params_(parseLidarParams(getNamespaceParams(pnh), paramPath(pnh))),
+      world_file_(getRequiredParam<std::string>(pnh, "world_file")),
+      world_(loadWorldFile(world_file_)),
+      scanner_(params_.scannerConfig()),
+      point_time_(pointTimeFormatFromName(params_.point_time)),
+      position_(params_.initial_position),
+      orientation_(params_.initialOrientation()) {
+  ROS_INFO("Loaded %zu objects from %s", world_.size(), world_file_.c_str());
+  ROS_INFO("Point cloud frame is %s; ground-truth TF is %s -> %s", params_.lidar_frame.c_str(),
+           params_.world_frame.c_str(), params_.tf_child_frame.c_str());
+  ROS_INFO("Point time format is %s", params_.point_time.c_str());
 
   // The ray cast does not spin, so poses for the next revolution arrive while it runs.
   // 200 messages is 4 s at the default 50 Hz motion rate.
@@ -152,17 +188,7 @@ void LidarSimNode::run() {
   // Spin often enough to catch several odometry messages inside one revolution.
   const ros::Duration poll(std::min(0.002, scan_period));
   ros::Time scan_start = ros::Time::now();
-
-  // t1 is scan_start, t2 is scan_end, t3 is publication. The header stamp is t1. The ray cast
-  // runs from t2 to t3 and must finish inside one period or the next revolution starts late.
-  ros::WallTime stats_window_start = ros::WallTime::now();
-  int stats_count = 0;
-  int stats_overruns = 0;
-  double stats_compute_sum = 0.0;
-  double stats_compute_max = 0.0;
-  double stats_age_sum = 0.0;
-  double stats_age_max = 0.0;
-  double stats_late_max = 0.0;
+  ScanTimingStats stats(scan_period);
 
   while (ros::ok()) {
     const ros::Time scan_end = scan_start + ros::Duration(scan_period);
@@ -193,46 +219,13 @@ void LidarSimNode::run() {
     // every point has time 0 and is in the frame of this TF.
     const TimedPose& reference = poses.front();
     tf_broadcaster_.sendTransform(toTransformMsg(reference.position, reference.orientation,
-                                                 world_frame_, tf_child_frame_, scan_start));
-    toPointCloud2(returns_, lidar_frame_, scan_start, cloud_, point_time_);
+                                                 params_.world_frame, params_.tf_child_frame,
+                                                 scan_start));
+    toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_);
     cloud_pub_.publish(cloud_);
 
-    const double compute_time = (ros::WallTime::now() - compute_started_wall).toSec();
-    const double stamp_age = (ros::Time::now() - scan_start).toSec();
-    stats_count += 1;
-    stats_compute_sum += compute_time;
-    stats_compute_max = std::max(stats_compute_max, compute_time);
-    stats_age_sum += stamp_age;
-    stats_age_max = std::max(stats_age_max, stamp_age);
-    stats_late_max = std::max(stats_late_max, started_late);
-    ROS_DEBUG("Scan period %.4f s, compute %.4f s, stamp age %.4f s, started %.4f s after t2",
-              scan_period, compute_time, stamp_age, started_late);
-    if (compute_time > scan_period) {
-      stats_overruns += 1;
-      ROS_WARN_THROTTLE(1.0,
-                        "Scan compute %.3f s exceeds the %.3f s period, so the next revolution "
-                        "starts late",
-                        compute_time, scan_period);
-    }
-
-    const double stats_elapsed = (ros::WallTime::now() - stats_window_start).toSec();
-    if (stats_elapsed >= 1.0) {
-      const double compute_mean = stats_compute_sum / stats_count;
-      ROS_INFO("Scan timing: period %.3f s | compute mean %.3f s max %.3f s (%.0f%% of period) | "
-               "stamp age at publish mean %.3f s max %.3f s | started late by up to %.3f s | "
-               "%d scans, %d over period",
-               scan_period, compute_mean, stats_compute_max,
-               100.0 * stats_compute_max / scan_period, stats_age_sum / stats_count, stats_age_max,
-               std::max(0.0, stats_late_max), stats_count, stats_overruns);
-      stats_window_start = ros::WallTime::now();
-      stats_count = 0;
-      stats_overruns = 0;
-      stats_compute_sum = 0.0;
-      stats_compute_max = 0.0;
-      stats_age_sum = 0.0;
-      stats_age_max = 0.0;
-      stats_late_max = 0.0;
-    }
+    stats.add((ros::WallTime::now() - compute_started_wall).toSec(),
+              (ros::Time::now() - scan_start).toSec(), started_late);
 
     scan_start = scan_end;
     trimPoseHistory(scan_start);

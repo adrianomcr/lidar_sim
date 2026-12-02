@@ -4,11 +4,15 @@
 #include <string>
 #include <vector>
 
-#include <Eigen/Core>
+#include <Eigen/Geometry>
 
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
+
+namespace YAML {
+class Node;
+}
 
 namespace lidar_sim {
 
@@ -54,6 +58,9 @@ struct SimulationConfig {
     int num_threads = 8;
     Eigen::Vector3d initial_position = Eigen::Vector3d(0.0, 0.0, 2.0);
     Eigen::Vector3d initial_rpy_deg = Eigen::Vector3d::Zero();
+
+    LidarConfig scannerConfig() const;
+    Eigen::Quaterniond initialOrientation() const;
   } lidar;
 
   struct Motion {
@@ -72,6 +79,8 @@ struct SimulationConfig {
     double position_gain = 0.0;
     double velocity_gain = 0.0;
     MarkerStyle lidar_marker;
+
+    MotionSimulator::Config simulatorConfig() const;
   } motion;
 
   struct Drone {
@@ -95,13 +104,20 @@ struct SimulationConfig {
     std::vector<WaypointSpec> waypoints;
     MarkerStyle lidar_marker;
     MarkerStyle setpoint_marker;
-  } drone;
 
-  LidarConfig lidarConfig() const;
-  MotionSimulator::Config motionConfig() const;
-  DroneSimulator::Config droneConfig() const;
+    DroneSimulator::Config simulatorConfig() const;
+  } drone;
 };
 
+/// Parse one top-level section of params.yaml, given the map under that key. `path` prefixes the
+/// keys in error messages, for example "sim_lidar/". The ROS nodes call these on their private
+/// namespace, so the nodes and the viewer accept exactly the same parameters.
+/// @throws std::runtime_error if a required value is absent or mistyped.
+SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::string& path);
+SimulationConfig::Motion parseMotionParams(const YAML::Node& node, const std::string& path);
+SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::string& path);
+
+/// Reads the sections `sim_lidar`, `sim_motion` and `sim_drone` of a parameter file.
 /// @throws std::runtime_error if the file is missing or a required value is absent or mistyped.
 SimulationConfig loadSimulationConfig(const std::string& path);
 
