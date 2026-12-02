@@ -141,7 +141,7 @@ int runCheck(const std::string& world_path, const std::string& params_path) {
 
 int main(int argc, char** argv) {
   Options options;
-  options.world = defaultFile("worlds/hangar_airplane.yaml", argv[0]);
+  options.world = defaultFile("worlds/room_primitives.yaml", argv[0]);
   options.params = defaultFile("params.yaml", argv[0]);
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
