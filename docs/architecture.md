@@ -53,7 +53,9 @@ lidar_sim/
 │   └── math_utils.h         angle helpers
 ├── launch/example.launch    full simulation: LiDAR, motion model and RViz
 ├── rviz/config.rviz
-├── scripts/create_worlds.py generator of the example worlds
+├── scripts/
+│   ├── create_worlds.py     generator of the example worlds
+│   └── goal_knobs.py        sliders and a yaw dial that publish drone_goal
 └── src/
     ├── ...                  same layout as include/
     ├── nodes/               ROS executables

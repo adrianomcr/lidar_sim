@@ -158,8 +158,8 @@ void DroneSimNode::goalCallback(const geometry_msgs::PoseStamped::ConstPtr& msg)
   }
   setGoal(msg->pose);
   const Waypoint& goal = simulator_.target();
-  ROS_INFO("Drone goal (%.2f, %.2f, %.2f), yaw %.1f deg", goal.position.x(), goal.position.y(),
-           goal.position.z(), goal.yaw * 180.0 / M_PI);
+  ROS_INFO_THROTTLE(1.0, "Drone goal (%.2f, %.2f, %.2f), yaw %.1f deg", goal.position.x(),
+                    goal.position.y(), goal.position.z(), goal.yaw * 180.0 / M_PI);
 }
 
 void DroneSimNode::markerCallback(

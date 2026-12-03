@@ -23,5 +23,7 @@
   <depend>yaml-cpp</depend>
 
   <exec_depend>rviz</exec_depend>
+  <exec_depend>rospy</exec_depend>
+  <exec_depend>python_qt_binding</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 </package>

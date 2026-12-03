@@ -275,6 +275,7 @@ It is a smoke test for a machine without a display.
 | `params` | `$(find lidar_sim)/config/params.yaml` | Parameter file |
 | `motion` | `sim_motion` | Motion node: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
+| `goal_knobs` | `false` | Start `goal_knobs.py`, sliders and a yaw dial that publish `drone_goal` ([live goal](motion_models.md#live-goal)). Use with `motion:=sim_drone` |
 
 ```bash
 roslaunch lidar_sim example.launch                              # circle, example hangar, RViz

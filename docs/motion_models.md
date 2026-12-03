@@ -219,8 +219,14 @@ is ignored.
 - **ROS**: drag the "Drone goal" interactive marker in RViz (arrows for x, y, z, ring for yaw), or
   publish a `geometry_msgs/PoseStamped` in `world_frame` on `drone_goal`. Until the first goal the
   marker follows the active waypoint. The mission does not resume; restart `sim_drone` for it.
+- **Knobs window**: `scripts/goal_knobs.py` publishes `drone_goal` from X, Y, Z sliders and a yaw
+  dial, on every change. It starts at the current target, so opening it does not move the drone.
+  Start it with the launch argument `goal_knobs:=true` or `rosrun lidar_sim goal_knobs.py`.
+  Private parameters: `~frame_id` (`world`), `~min` and `~max`, the slider limits
+  (`[-50, -50, 0]` and `[50, 50, 30]` m).
 
 ```bash
+roslaunch lidar_sim example.launch motion:=sim_drone goal_knobs:=true
 rostopic pub -1 /drone_goal geometry_msgs/PoseStamped \
   "{header: {frame_id: world}, pose: {position: {x: 2, y: -3, z: 1.5}, orientation: {z: 0.7071068, w: 0.7071068}}}"
 ```

@@ -98,8 +98,10 @@ Launch arguments:
 | `params` | `config/params.yaml` | Parameters of all nodes |
 | `motion` | `sim_motion` | Node that moves the LiDAR: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
+| `goal_knobs` | `false` | Open a window of sliders and a yaw dial that publish `drone_goal`. Use with `sim_drone` |
 
-For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`.
+For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`,
+or `roslaunch lidar_sim example.launch motion:=sim_drone goal_knobs:=true` to fly the drone by hand.
 
 ### Nodes
 

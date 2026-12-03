@@ -74,6 +74,11 @@ class IntBox : public QSpinBox {
 
 QString numberText(double value) { return QString::number(value, 'g', 10); }
 
+/// Dial value of a yaw in [-180, 180] deg: the goal dial holds yaw + 180.
+int dialFromYaw(double degrees) {
+  return static_cast<int>((std::lround(degrees) % 360 + 540) % 360);
+}
+
 void showError(QWidget* parent, const std::exception& error) {
   QMessageBox::warning(parent, "lidar_sim", QString::fromStdString(error.what()));
 }
@@ -525,12 +530,13 @@ QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
   auto* yaw_row = new QWidget(box);
   auto* yaw_layout = new QHBoxLayout(yaw_row);
   yaw_layout->setContentsMargins(0, 0, 0, 0);
+  // Qt draws dial value 0 at the bottom, growing counterclockwise once inverted. The dial holds
+  // yaw + 180, so yaw 0 (+x) points up and +90 (+y) left, as seen from above.
   goal_dial_ = new QDial(yaw_row);
-  goal_dial_->setRange(-180, 180);
+  goal_dial_->setRange(0, 359);
   goal_dial_->setWrapping(true);
   goal_dial_->setNotchesVisible(true);
   goal_dial_->setNotchTarget(8.0);
-  // Up is yaw 0 (+x) and turning left is positive, as seen from above with +x up.
   goal_dial_->setInvertedAppearance(true);
   goal_dial_->setFixedSize(64, 64);
   goal_yaw_ = new DoubleBox(yaw_row);
@@ -545,11 +551,11 @@ QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
   yaw_layout->addWidget(goal_yaw_);
   form->addRow("Yaw", yaw_row);
   QObject::connect(goal_dial_, &QDial::valueChanged, this,
-                   [this](int degrees) { goal_yaw_->setValue(degrees); });
+                   [this](int value) { goal_yaw_->setValue(std::remainder(value - 180, 360.0)); });
   QObject::connect(goal_yaw_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
                    [this](double degrees) {
                      QSignalBlocker blocker(goal_dial_);
-                     goal_dial_->setValue(static_cast<int>(std::lround(degrees)));
+                     goal_dial_->setValue(dialFromYaw(degrees));
                      sendGoal();
                    });
   setGoalRanges();
@@ -589,7 +595,7 @@ void MainWindow::setGoalEnabled(bool enabled) {
   setGoalRanges();
   {
     QSignalBlocker blocker(goal_dial_);
-    goal_dial_->setValue(static_cast<int>(std::lround(goal_yaw_->value())));
+    goal_dial_->setValue(dialFromYaw(goal_yaw_->value()));
   }
   sendGoal();
 }
