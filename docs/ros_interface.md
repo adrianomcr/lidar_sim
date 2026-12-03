@@ -15,7 +15,7 @@ Simulates the LiDAR against the world file.
 | --- | --- | --- | --- |
 | Subscribes | `lidar_odom_gt` | `nav_msgs/Odometry` | Sensor pose in `world_frame`. Poses are buffered over the revolution and interpolated per column. Twist is ignored. |
 | Publishes | `velodyne_points` | `sensor_msgs/PointCloud2` | One cloud per revolution at `scan_rate`, in `lidar_frame`. The timestamp field follows `point_time` ([format](lidar_model.md#point-cloud-format)) |
-| Publishes | `/tf` | `world_frame -> tf_child_frame` | Ground-truth pose of the scan. `tf_child_frame` defaults to `lidar_frame` |
+| Publishes | `/tf` | `world_frame -> tf_child_frame` | Ground-truth pose of the scan. `tf_child_frame` defaults to `lidar_frame`. With `tf_inverse`, this is `lidar_frame -> world_frame` and the pose is inverted |
 
 Until the first odometry message arrives the sensor stays at `initial_position` /
 `initial_rpy_deg`.
@@ -71,9 +71,14 @@ flowchart LR
   the motion skew. The child frame is `tf_child_frame`.
 - By default that child is `lidar`, the same frame as the cloud, so RViz can place
   `velodyne_points` in `world`.
-- A SLAM that publishes `odom -> lidar` needs the ground truth on a different child. Set
-  `tf_child_frame: lidar_gt`. The cloud stays in `lidar` for the SLAM. With the SLAM map frame
-  named `world`, RViz shows `lidar_gt` at the true pose and `lidar` at the estimated one.
+- A SLAM that publishes `map -> lidar` cannot share that child: a frame has one parent. Two ways
+  around it, and the cloud stays in `lidar` either way:
+  - `tf_child_frame: lidar_gt` publishes `world -> lidar_gt`. The trees stay separate. With the
+    SLAM map frame named `world`, RViz shows `lidar_gt` at the true pose and `lidar` at the
+    estimated one.
+  - `tf_inverse: true` publishes `lidar -> world` with the inverse pose. The SLAM keeps `lidar`,
+    and the tree is `map -> lidar -> world`. RViz with Fixed Frame `world` still places the cloud,
+    since the lookup runs back along that chain.
 - No TF is published for the `drone` frame. Publish one from `drone_odom_gt` if you need it.
 
 ## Driving the LiDAR from another source

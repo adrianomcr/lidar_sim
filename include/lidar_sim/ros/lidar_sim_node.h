@@ -22,7 +22,8 @@ namespace lidar_sim {
 ///
 /// Follows the sensor pose received on `lidar_odom_gt`, simulates one revolution per scan
 /// period against the world file, and publishes the cloud on `velodyne_points` together with
-/// the ground-truth transform `world_frame` -> `tf_child_frame`. The cloud stays in
+/// the ground-truth transform `world_frame` -> `tf_child_frame` (or `lidar_frame` ->
+/// `world_frame` with the inverse pose when `tf_inverse` is set). The cloud stays in
 /// `lidar_frame`. Each point is in the sensor frame at its firing, and the transform is the
 /// pose at the start of that revolution.
 /// Parameters are the `sim_lidar` section of config/params.yaml plus `lidar_file` (a LiDAR model

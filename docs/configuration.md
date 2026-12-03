@@ -135,7 +135,7 @@ All keys except `name` are required. Elevations must lie in \([-90°, 90°]\). S
 
 Every node reads its parameters from its private namespace, so the top-level keys of
 `params.yaml` must match the node names. All parameters are required except
-`sim_lidar/tf_child_frame`, `sim_lidar/point_time`, and `investigate/num_samples`, which fall
+`sim_lidar/tf_child_frame`, `sim_lidar/point_time`, `sim_lidar/tf_inverse`, and `investigate/num_samples`, which fall
 back to the defaults in the tables below. A missing required parameter stops the node with a
 message like:
 
@@ -152,9 +152,10 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | --- | --- | --- | --- |
 | `lidar_file` | string | set by the launch file | Path of the [LiDAR model file](#lidar-model-files) |
 | `world_file` | string | set by the launch file | Path of the world file |
-| `world_frame` | string | `world` | Parent frame of the published TF |
+| `world_frame` | string | `world` | Parent frame of the published TF. With `tf_inverse`, it is the child instead |
 | `lidar_frame` | string | `lidar` | Frame of the point cloud |
-| `tf_child_frame` | string | `lidar` | Child of the ground-truth TF. Use another name, such as `lidar_gt`, when a SLAM also parents `lidar` |
+| `tf_child_frame` | string | `lidar` | Child of the ground-truth TF. Use another name, such as `lidar_gt`, when a SLAM also parents `lidar`. Unused when `tf_inverse` is set |
+| `tf_inverse` | bool | false | Publish `lidar_frame` -> `world_frame` with the inverse pose, so a SLAM can parent `lidar_frame` ([frames](ros_interface.md#frames-and-tf)) |
 | `point_time` | string | `sim` | Timestamp field. `sim`: `time` float64 seconds. `velodyne`: `time` float32 seconds. `ouster`: `t` uint32 nanoseconds |
 | `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution and set every point `time` to 0. The scan is still computed after the period ends |
 | `intensity` | double | 60.0 | Intensity of every return |
