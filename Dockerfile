@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y \
     python3-pip \
     python3-catkin-tools \
     ros-noetic-rviz \
+    ros-noetic-interactive-markers \
     ros-noetic-tf2-ros \
     ros-noetic-rosbridge-suite \
     ros-noetic-dynamic-reconfigure \

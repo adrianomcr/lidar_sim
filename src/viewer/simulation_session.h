@@ -38,6 +38,8 @@ class SimulationSession {
     int valid_points = 0;
     bool scanning = false;
     std::string error;
+    bool has_target = false;  ///< Drone mode: `target` is the goal or the active waypoint.
+    Waypoint target;
     std::uint64_t point_revision = 0;
     std::uint64_t line_revision = 0;
   };
@@ -61,6 +63,9 @@ class SimulationSession {
   /// Zero keeps only the latest revolution. Older returns fade, then drop.
   void setPointDecay(double seconds);
   void resetTime();
+  /// Drone mode: fly to `goal` instead of the waypoints. Kept across start() and resetTime().
+  void setDroneGoal(const Waypoint& goal);
+  void clearDroneGoal();
   bool playing() const { return playing_.load(); }
 
   /// Copies the latest numbers. The point and line buffers are copied only when their revision
@@ -72,6 +77,9 @@ class SimulationSession {
  private:
   void threadMain();
   void rebuildMotion();
+  /// Hands a goal changed by the GUI, or any goal with `force`, to the drone. Returns true when
+  /// the drone got it.
+  bool applyDroneGoal(bool force = false);
   void scan();
   void publishLines();
   void setError(const std::string& message);
@@ -113,8 +121,14 @@ class SimulationSession {
   float z_max_ = 0.0f;
   double applied_decay_ = -1.0;
 
+  /// Revision of the goal the drone flies to. Thread side only.
+  std::uint64_t applied_goal_revision_ = 0;
+
   mutable std::mutex mutex_;
   Snapshot published_;
+  bool goal_enabled_ = false;  ///< Guarded by mutex_, like goal_ and goal_revision_.
+  Waypoint goal_;
+  std::uint64_t goal_revision_ = 0;
   std::atomic<bool> stop_{false};
   std::atomic<bool> playing_{false};
   std::atomic<bool> reset_requested_{false};

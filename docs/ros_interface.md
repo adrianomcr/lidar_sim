@@ -39,8 +39,10 @@ Publishes the three topics of `sim_motion`, plus:
 
 | Direction | Topic | Type | Notes |
 | --- | --- | --- | --- |
+| Subscribes | `drone_goal` | `geometry_msgs/PoseStamped` | Fly to this position and yaw instead of the mission. The frame must be `world_frame` or empty |
 | Publishes | `drone_odom_gt` | `nav_msgs/Odometry` | Drone body pose, `world_frame` to `drone_frame` |
-| Publishes | `marker_setpoint` | `visualization_msgs/Marker` | Sphere at the active waypoint |
+| Publishes | `marker_setpoint` | `visualization_msgs/Marker` | Sphere at the goal or the active waypoint |
+| Server | `drone_goal_marker` | interactive marker | RViz "Drone goal" display. Dragging it sets the goal ([live goal](motion_models.md#live-goal)) |
 
 ### `investigate`
 

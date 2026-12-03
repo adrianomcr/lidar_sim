@@ -110,7 +110,10 @@ For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=s
 - `sim_motion` moves the LiDAR along a circle. It publishes `lidar_odom_gt`, `imu/data` and the
   `marker_lidar` marker.
 - `sim_drone` flies a quadrotor carrying the LiDAR through a waypoint mission. Besides the topics
-  of `sim_motion`, it publishes `drone_odom_gt` and the `marker_setpoint` marker.
+  of `sim_motion`, it publishes `drone_odom_gt` and the `marker_setpoint` marker. Dragging the
+  "Drone goal" marker in RViz, or publishing a pose on `drone_goal`, replaces the mission with
+  that goal. The viewer has the same control as sliders and a yaw dial
+  ([live goal](docs/motion_models.md#live-goal)).
 - `investigate` prints a few points of `velodyne_points`, useful for debugging.
 
 

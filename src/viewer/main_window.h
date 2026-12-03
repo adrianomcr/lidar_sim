@@ -17,7 +17,9 @@
 
 class QCheckBox;
 class QComboBox;
+class QDial;
 class QDoubleSpinBox;
+class QGroupBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -77,6 +79,12 @@ class MainWindow : public QMainWindow {
   void onTick();
   void markDirty();
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
+  /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
+  QGroupBox* buildGoalBox(QWidget* parent);
+  void setGoalEnabled(bool enabled);
+  void sendGoal();
+  /// Fits the slider ranges to the world bounds.
+  void setGoalRanges();
 
   SceneView* view_ = nullptr;
   QTimer* timer_ = nullptr;
@@ -156,6 +164,12 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* attitude_gain_ = nullptr;
   QDoubleSpinBox* max_thrust_ = nullptr;
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
+
+  QCheckBox* goal_enabled_ = nullptr;
+  QDoubleSpinBox* goal_position_[3] = {};
+  QSlider* goal_slider_[3] = {};
+  QDoubleSpinBox* goal_yaw_ = nullptr;
+  QDial* goal_dial_ = nullptr;
 
   SimulationConfig loaded_config_;
   /// Last applied model. Keeps the name and the beam table, which the form does not edit.

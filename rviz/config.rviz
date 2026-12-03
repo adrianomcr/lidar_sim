@@ -224,6 +224,15 @@ Visualization Manager:
         my_namespace: true
       Queue Size: 100
       Value: true
+    - Class: rviz/InteractiveMarkers
+      Enable Transparency: true
+      Enabled: true
+      Name: Drone goal
+      Show Axes: false
+      Show Descriptions: true
+      Show Visual Aids: false
+      Update Topic: /drone_goal_marker/update
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48

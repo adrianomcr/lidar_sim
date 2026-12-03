@@ -183,6 +183,11 @@ climb about $g / k_v$ faster than commanded; it does not happen in normal operat
 | $z <$ `min_attitude_control_altitude` | $\omega = 0$ | Attitude frozen (level), so the drone climbs straight up |
 | otherwise | controller output | Waypoint tracking |
 
+A goal set with `setGoal(waypoint)` skips both take-off rows: from the next step the controller
+flies to it at any time and height. `clearGoal()` hands back to the mission waypoint active at
+the current time. The goal is how the viewer knobs, the `drone_goal` topic and the RViz marker
+move the drone ([live goal](#live-goal)).
+
 The IMU uses the specific force of the thrust, $f = R(q)\thinspace(0, 0, T)$. Drag is not included, a
 simplification kept from the original simulator.
 
@@ -202,13 +207,31 @@ count from the start of the node, hover included. The default mission in `config
 | 82.5 | (−45, 15, 14) | 0 |
 | 97.5 | (−45, −15, 14) | 0 |
 
+### Live goal
+
+The mission can be replaced at run time by one goal: a position and a yaw. The waypoint `time`
+is ignored.
+
+- **Viewer**: in Drone mode, check "Fly to this goal instead of the waypoints" in the Goal box,
+  then move the X, Y, Z sliders and the yaw dial. They start at the current target and act at
+  once, also while paused. Unchecking returns to the waypoints. The goal is drawn as a cyan cross
+  with a heading line. It is not saved to the parameter file.
+- **ROS**: drag the "Drone goal" interactive marker in RViz (arrows for x, y, z, ring for yaw), or
+  publish a `geometry_msgs/PoseStamped` in `world_frame` on `drone_goal`. Until the first goal the
+  marker follows the active waypoint. The mission does not resume; restart `sim_drone` for it.
+
+```bash
+rostopic pub -1 /drone_goal geometry_msgs/PoseStamped \
+  "{header: {frame_id: world}, pose: {position: {x: 2, y: -3, z: 1.5}, orientation: {z: 0.7071068, w: 0.7071068}}}"
+```
+
 ### Outputs
 
 | Output | Content |
 | --- | --- |
 | `state()` | Drone pose and velocity, published on `drone_odom_gt` |
 | `imu()` | IMU in the LiDAR frame; its orientation with the drone position is published on `lidar_odom_gt` |
-| `target()` | Active waypoint, shown by the `marker_setpoint` marker |
+| `target()` | Goal, or active waypoint, shown by the `marker_setpoint` marker |
 
 With the default mount (roll 15°, pitch 15°) the LiDAR's field of view is inclined relative to
 the drone body.

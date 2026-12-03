@@ -100,6 +100,7 @@ void SimulationSession::start(const SimulationConfig& config, const LidarModel& 
   motion_ = std::move(motion);
   drone_ = std::move(drone);
   circle_ = std::move(circle);
+  applyDroneGoal(true);
   sim_time_ = 0.0;
   window_start_ = 0.0;
   window_poses_.clear();
@@ -140,6 +141,44 @@ void SimulationSession::setPointDecay(double seconds) { point_decay_ = std::max(
 
 void SimulationSession::resetTime() { reset_requested_ = true; }
 
+void SimulationSession::setDroneGoal(const Waypoint& goal) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  goal_enabled_ = true;
+  goal_ = goal;
+  ++goal_revision_;
+}
+
+void SimulationSession::clearDroneGoal() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  goal_enabled_ = false;
+  ++goal_revision_;
+}
+
+bool SimulationSession::applyDroneGoal(bool force) {
+  bool enabled = false;
+  Waypoint goal;
+  std::uint64_t revision = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    enabled = goal_enabled_;
+    goal = goal_;
+    revision = goal_revision_;
+  }
+  if (!force && revision == applied_goal_revision_) {
+    return false;
+  }
+  applied_goal_revision_ = revision;
+  if (!drone_) {
+    return false;
+  }
+  if (enabled) {
+    drone_->setGoal(goal);
+  } else {
+    drone_->clearGoal();
+  }
+  return true;
+}
+
 SimulationSession::Snapshot SimulationSession::snapshotFor(std::uint64_t point_revision,
                                                            std::uint64_t line_revision) const {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -149,6 +188,8 @@ SimulationSession::Snapshot SimulationSession::snapshotFor(std::uint64_t point_r
   snap.valid_points = published_.valid_points;
   snap.scanning = published_.scanning;
   snap.error = published_.error;
+  snap.has_target = published_.has_target;
+  snap.target = published_.target;
   snap.point_revision = published_.point_revision;
   snap.line_revision = published_.line_revision;
   if (published_.point_revision != point_revision) {
@@ -186,6 +227,9 @@ void SimulationSession::threadMain() {
 
   while (!stop_) {
     refreshCloudIfDecayChanged();
+    if (applyDroneGoal() && !playing_) {
+      publishLines();
+    }
     if (reset_requested_.exchange(false)) {
       try {
         rebuildMotion();
@@ -263,6 +307,7 @@ void SimulationSession::rebuildMotion() {
     drone_ = std::make_unique<DroneSimulator>(config_.drone.simulatorConfig());
     motion_.reset();
     circle_.reset();
+    applyDroneGoal(true);
   }
 }
 
@@ -444,6 +489,10 @@ void SimulationSession::scan() {
   published_.valid_points = count;
   published_.scanning = false;
   published_.error.clear();
+  published_.has_target = drone_ != nullptr;
+  if (drone_) {
+    published_.target = drone_->target();
+  }
   ++published_.point_revision;
   ++published_.line_revision;
 }
@@ -458,6 +507,10 @@ void SimulationSession::publishLines() {
   published_.path_lines.swap(path_lines);
   published_.sim_time = sim_time_;
   published_.scanning = false;
+  published_.has_target = drone_ != nullptr;
+  if (drone_) {
+    published_.target = drone_->target();
+  }
   ++published_.line_revision;
 }
 
@@ -513,12 +566,17 @@ std::vector<float> SimulationSession::makePathLines(const Eigen::Vector3d& posit
   if (drone_) {
     const Waypoint& target = drone_->target();
     for (const WaypointSpec& waypoint : config_.drone.waypoints) {
-      const bool active = std::abs(waypoint.time - target.time) < 1e-9;
+      const bool active = !drone_->hasGoal() && std::abs(waypoint.time - target.time) < 1e-9;
       if (active) {
         addCross(lines, waypoint.position, 0.75, 1.0f, 0.86f, 0.25f);
       } else {
         addCross(lines, waypoint.position, 0.35, 0.95f, 0.38f, 0.30f);
       }
+    }
+    if (drone_->hasGoal()) {
+      const Eigen::Vector3d heading(std::cos(target.yaw), std::sin(target.yaw), 0.0);
+      addCross(lines, target.position, 0.75, 0.30f, 0.90f, 0.95f);
+      addLine(lines, target.position, target.position + 1.5 * heading, 0.30f, 0.90f, 0.95f);
     }
     addLine(lines, position, target.position, 0.95f, 0.45f, 0.35f);
   }
