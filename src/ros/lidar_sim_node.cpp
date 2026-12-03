@@ -76,19 +76,26 @@ class ScanTimingStats {
 
 LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
     : params_(parseLidarParams(getNamespaceParams(pnh), paramPath(pnh))),
+      lidar_file_(getRequiredParam<std::string>(pnh, "lidar_file")),
+      model_(loadLidarModel(lidar_file_)),
       world_file_(getRequiredParam<std::string>(pnh, "world_file")),
       world_(loadWorldFile(world_file_)),
-      scanner_(params_.scannerConfig()),
+      scanner_(params_.scannerConfig(model_)),
       point_time_(pointTimeFormatFromName(params_.point_time)),
       position_(params_.initial_position),
       orientation_(params_.initialOrientation()) {
+  const LidarConfig& scanner = scanner_.config();
+  ROS_INFO("LiDAR model %s from %s: %d rings x %d columns at %g Hz, range %g to %g m",
+           model_.name.empty() ? "(unnamed)" : model_.name.c_str(), lidar_file_.c_str(),
+           scanner.num_rings, scanner.num_azimuth_steps, scanner.scan_rate, scanner.min_range,
+           scanner.max_range);
   ROS_INFO("Loaded %zu objects from %s", world_.size(), world_file_.c_str());
   ROS_INFO("Point cloud frame is %s; ground-truth TF is %s -> %s", params_.lidar_frame.c_str(),
            params_.world_frame.c_str(), params_.tf_child_frame.c_str());
   ROS_INFO("Point time format is %s", params_.point_time.c_str());
 
   // The ray cast does not spin, so poses for the next revolution arrive while it runs.
-  // 200 messages is 4 s at the default 50 Hz motion rate.
+  // 200 messages is about 1.7 s at the default 120 Hz motion rate.
   odometry_sub_ = nh.subscribe("lidar_odom_gt", 200, &LidarSimNode::odometryCallback, this);
   cloud_pub_ = nh.advertise<sensor_msgs::PointCloud2>("velodyne_points", 1);
 }

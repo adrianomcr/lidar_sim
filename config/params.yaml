@@ -18,18 +18,9 @@ sim_lidar:
   #   ouster:   field "t",    uint32  (datatype 6), nanoseconds
   point_time: sim
 
-  scan_rate: 10.0             # revolutions per second [Hz]
-  num_azimuth_steps: 1024     # firings per revolution (about 0.35 deg)
-  num_rings: 64
-  min_elevation_deg: -45.0    # elevation of ring 0
-  max_elevation_deg: 45.0     # elevation of the last ring (rings are evenly spaced)
-  min_range: 1.0
-  max_range: 100.0
-  range_noise_stddev: 0.0    # Gaussian stddev on each measured range [m]. 0 disables it
-  # Spin seen from above. false is clockwise, a negative rotation about +z (Velodyne and Ouster).
-  counterclockwise: false
-  # Azimuth of the first firing [deg]. 0 is +x (forward), 180 is -x (the back). Azimuth 0 stays +x.
-  azimuth_offset_deg: 180.0
+  # The sensor itself (rate, beams, range, noise) is a LiDAR model file in config/lidars/,
+  # chosen with the launch argument `lidar` or in the viewer. These settings apply to any model.
+
   # When true, every beam is cast from the pose at the start of the revolution. The node still
   # waits until the scan period ends before casting.
   disable_skew: false
@@ -44,22 +35,22 @@ sim_lidar:
 sim_motion:
   world_frame: world
   lidar_frame: lidar
-  update_rate: 50.0
+  update_rate: 120.0
   gravity: 9.81
 
   start_delay: 10.0           # the body stays still for this long before tracking starts
-  initial_position: [0.0, 20.0, 4.0]
+  initial_position: [6.0, 6.0, 1.0]
   initial_rpy_deg: [0.0, 0.0, 0.0]
   lidar_mount_rpy_deg: [0.0, 0.0, 0.0]
 
   # Circle in the plane through `center` with this normal. [0, 0, 1] is parallel to xy.
   # Angular speed [rad/s] = linear_speed / radius, right-handed about the normal.
-  # The default normal is +x, so this circle is vertical, in the plane x = -12.
+  # The default normal is +z, so this circle is horizontal, at height z = 6.
   trajectory:
-    center: [-12.0, 0.0, 7.0]
+    center: [0.0, 0.0, 6.0]
     radius: 6.0
     linear_speed: 2.4         # tangential speed [m/s]; 2.4 / 6 = 0.4 rad/s
-    normal: [1.0, 0.0, 0.0]
+    normal: [0.0, 0.0, 1.0]
 
   # acceleration = velocity_gain * (v_ref + position_gain * (p_ref - p) - v)
   tracking:
@@ -75,7 +66,7 @@ sim_drone:
   world_frame: world
   lidar_frame: lidar
   drone_frame: drone
-  update_rate: 50.0
+  update_rate: 120.0
   gravity: 9.81
   drag_coefficient: 0.1       # linear drag per unit mass [1/s]
 

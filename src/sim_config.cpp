@@ -1,5 +1,6 @@
 #include "lidar_sim/sim_config.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -101,6 +102,25 @@ Eigen::VectorXd readVector(const YAML::Node& parent, const char* key, const std:
   return values;
 }
 
+std::vector<double> readNumberList(const YAML::Node& parent, const char* key,
+                                   const std::string& path) {
+  const YAML::Node node = parent[key];
+  const std::string name = join(path, key);
+  if (!node || !node.IsSequence() || node.size() == 0) {
+    throw std::runtime_error("'" + name + "' must be a non-empty list of numbers");
+  }
+  std::vector<double> values;
+  values.reserve(node.size());
+  for (std::size_t i = 0; i < node.size(); ++i) {
+    try {
+      values.push_back(node[i].as<double>());
+    } catch (const YAML::Exception&) {
+      throw std::runtime_error("'" + name + "[" + std::to_string(i) + "]' must be a number");
+    }
+  }
+  return values;
+}
+
 Eigen::Vector3d readVector3(const YAML::Node& parent, const char* key, const std::string& path) {
   return readVector(parent, key, path, 3);
 }
@@ -161,6 +181,55 @@ std::string formatVector(const Eigen::MatrixBase<Derived>& values) {
   return out.str();
 }
 
+/// Flow list wrapped every `per_line` values, continuation lines indented by `indent`.
+std::string formatList(const std::vector<double>& values, int per_line, const std::string& indent) {
+  std::ostringstream out;
+  out << "[";
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    if (i > 0) {
+      out << (i % per_line == 0 ? ",\n" + indent : ", ");
+    }
+    out << formatNumber(values[i]);
+  }
+  out << "]";
+  return out.str();
+}
+
+void writeFileAtomically(const std::string& path, const std::string& contents) {
+  const std::string temporary = path + ".tmp";
+  {
+    std::ofstream file(temporary);
+    if (!file) {
+      throw std::runtime_error("Cannot write '" + temporary + "'");
+    }
+    file << contents;
+    if (!file) {
+      throw std::runtime_error("Cannot write '" + temporary + "'");
+    }
+  }
+  if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+    std::remove(temporary.c_str());
+    throw std::runtime_error("Cannot replace '" + path + "'");
+  }
+}
+
+YAML::Node loadYamlFile(const std::string& path, const char* what) {
+  try {
+    return YAML::LoadFile(path);
+  } catch (const YAML::Exception& e) {
+    throw std::runtime_error(std::string("Cannot read ") + what + " '" + path + "': " + e.what());
+  }
+}
+
+// Keys of a LiDAR model file. sim_lidar rejects them, so a params.yaml written before the model
+// moved to its own file fails with a clear message instead of silently ignoring them.
+const char* const kLidarModelKeys[] = {"scan_rate",          "num_azimuth_steps",
+                                       "num_rings",          "min_elevation_deg",
+                                       "max_elevation_deg",  "elevations_deg",
+                                       "min_range",          "max_range",
+                                       "range_noise_stddev", "counterclockwise",
+                                       "azimuth_offset_deg"};
+
 void writeMarker(std::ostream& out, const std::string& indent, const std::string& name,
                  const MarkerStyle& marker) {
   out << indent << name << ":\n";
@@ -205,18 +274,21 @@ void readTrajectory(const YAML::Node& trajectory, const std::string& path,
 
 }  // namespace
 
-LidarConfig SimulationConfig::Lidar::scannerConfig() const {
+LidarConfig SimulationConfig::Lidar::scannerConfig(const LidarModel& model) const {
   LidarConfig config;
-  config.scan_rate = scan_rate;
-  config.num_azimuth_steps = num_azimuth_steps;
-  config.num_rings = num_rings;
-  config.min_elevation = degToRad(min_elevation_deg);
-  config.max_elevation = degToRad(max_elevation_deg);
-  config.min_range = min_range;
-  config.max_range = max_range;
-  config.range_noise_stddev = range_noise_stddev;
-  config.counterclockwise = counterclockwise;
-  config.azimuth_offset = degToRad(azimuth_offset_deg);
+  config.scan_rate = model.scan_rate;
+  config.num_azimuth_steps = model.num_azimuth_steps;
+  config.num_rings = model.num_rings;
+  config.min_elevation = degToRad(model.min_elevation_deg);
+  config.max_elevation = degToRad(model.max_elevation_deg);
+  for (double elevation_deg : model.elevations_deg) {
+    config.elevations.push_back(degToRad(elevation_deg));
+  }
+  config.min_range = model.min_range;
+  config.max_range = model.max_range;
+  config.range_noise_stddev = model.range_noise_stddev;
+  config.counterclockwise = model.counterclockwise;
+  config.azimuth_offset = degToRad(model.azimuth_offset_deg);
   config.disable_skew = disable_skew;
   config.intensity = static_cast<float>(intensity);
   config.num_threads = num_threads;
@@ -273,6 +345,13 @@ DroneSimulator::Config SimulationConfig::Drone::simulatorConfig() const {
 }
 
 SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::string& path) {
+  for (const char* key : kLidarModelKeys) {
+    if (hasKey(node, key)) {
+      throw std::runtime_error("'" + join(path, key) +
+                               "' belongs in the LiDAR model file (config/lidars/), not in the "
+                               "parameters. Remove it here");
+    }
+  }
   SimulationConfig::Lidar lidar;
   lidar.world_frame = readString(node, "world_frame", path);
   lidar.lidar_frame = readString(node, "lidar_frame", path);
@@ -290,16 +369,6 @@ SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::stri
       lidar.point_time != "ouster") {
     throw std::runtime_error("'" + path + "point_time' must be 'sim', 'velodyne', or 'ouster'");
   }
-  lidar.scan_rate = readDouble(node, "scan_rate", path);
-  lidar.num_azimuth_steps = readInt(node, "num_azimuth_steps", path);
-  lidar.num_rings = readInt(node, "num_rings", path);
-  lidar.min_elevation_deg = readDouble(node, "min_elevation_deg", path);
-  lidar.max_elevation_deg = readDouble(node, "max_elevation_deg", path);
-  lidar.min_range = readDouble(node, "min_range", path);
-  lidar.max_range = readDouble(node, "max_range", path);
-  lidar.range_noise_stddev = readDouble(node, "range_noise_stddev", path);
-  lidar.counterclockwise = readBool(node, "counterclockwise", path);
-  lidar.azimuth_offset_deg = readDouble(node, "azimuth_offset_deg", path);
   lidar.disable_skew = readBool(node, "disable_skew", path);
   lidar.intensity = readDouble(node, "intensity", path);
   lidar.num_threads = readInt(node, "num_threads", path);
@@ -354,13 +423,82 @@ SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::stri
   return drone;
 }
 
-SimulationConfig loadSimulationConfig(const std::string& path) {
-  YAML::Node root;
-  try {
-    root = YAML::LoadFile(path);
-  } catch (const YAML::Exception& e) {
-    throw std::runtime_error("Cannot read parameters '" + path + "': " + e.what());
+LidarModel parseLidarModel(const YAML::Node& node, const std::string& path) {
+  if (!node.IsMap()) {
+    throw std::runtime_error("A LiDAR model must be a map of parameters");
   }
+  LidarModel model;
+  if (hasKey(node, "name")) {
+    model.name = readString(node, "name", path);
+  }
+  model.scan_rate = readDouble(node, "scan_rate", path);
+  model.num_azimuth_steps = readInt(node, "num_azimuth_steps", path);
+  if (hasKey(node, "elevations_deg")) {
+    for (const char* key : {"num_rings", "min_elevation_deg", "max_elevation_deg"}) {
+      if (hasKey(node, key)) {
+        throw std::runtime_error("'" + join(path, key) +
+                                 "' conflicts with 'elevations_deg'. Give either the beam table "
+                                 "or num_rings, min_elevation_deg and max_elevation_deg");
+      }
+    }
+    model.elevations_deg = readNumberList(node, "elevations_deg", path);
+    if (!std::is_sorted(model.elevations_deg.begin(), model.elevations_deg.end())) {
+      throw std::runtime_error("'" + join(path, "elevations_deg") +
+                               "' must be sorted from the lowest ring up");
+    }
+    model.num_rings = static_cast<int>(model.elevations_deg.size());
+    model.min_elevation_deg = model.elevations_deg.front();
+    model.max_elevation_deg = model.elevations_deg.back();
+  } else {
+    model.num_rings = readInt(node, "num_rings", path);
+    model.min_elevation_deg = readDouble(node, "min_elevation_deg", path);
+    model.max_elevation_deg = readDouble(node, "max_elevation_deg", path);
+  }
+  model.min_range = readDouble(node, "min_range", path);
+  model.max_range = readDouble(node, "max_range", path);
+  model.range_noise_stddev = readDouble(node, "range_noise_stddev", path);
+  model.counterclockwise = readBool(node, "counterclockwise", path);
+  model.azimuth_offset_deg = readDouble(node, "azimuth_offset_deg", path);
+  return model;
+}
+
+LidarModel loadLidarModel(const std::string& path) {
+  const YAML::Node root = loadYamlFile(path, "LiDAR model");
+  try {
+    return parseLidarModel(root, "");
+  } catch (const YAML::Exception& e) {
+    throw std::runtime_error("Invalid LiDAR model '" + path + "': " + e.what());
+  } catch (const std::runtime_error& e) {
+    throw std::runtime_error("Invalid LiDAR model '" + path + "': " + e.what());
+  }
+}
+
+void saveLidarModel(const std::string& path, const LidarModel& model) {
+  std::ostringstream out;
+  out << "# LiDAR model for lidar_sim. Units are SI (m, s); keys ending in _deg are in degrees.\n";
+  out << "# Mounting, frames and threads are in params.yaml, not here.\n\n";
+  if (!model.name.empty()) {
+    out << "name: " << YAML::Node(model.name) << "\n";
+  }
+  out << "scan_rate: " << formatNumber(model.scan_rate) << "\n";
+  out << "num_azimuth_steps: " << model.num_azimuth_steps << "\n";
+  if (model.elevations_deg.empty()) {
+    out << "num_rings: " << model.num_rings << "\n";
+    out << "min_elevation_deg: " << formatNumber(model.min_elevation_deg) << "\n";
+    out << "max_elevation_deg: " << formatNumber(model.max_elevation_deg) << "\n";
+  } else {
+    out << "elevations_deg: " << formatList(model.elevations_deg, 8, "  ") << "\n";
+  }
+  out << "min_range: " << formatNumber(model.min_range) << "\n";
+  out << "max_range: " << formatNumber(model.max_range) << "\n";
+  out << "range_noise_stddev: " << formatNumber(model.range_noise_stddev) << "\n";
+  out << "counterclockwise: " << (model.counterclockwise ? "true" : "false") << "\n";
+  out << "azimuth_offset_deg: " << formatNumber(model.azimuth_offset_deg) << "\n";
+  writeFileAtomically(path, out.str());
+}
+
+SimulationConfig loadSimulationConfig(const std::string& path) {
+  const YAML::Node root = loadYamlFile(path, "parameters");
 
   SimulationConfig config;
   try {
@@ -382,7 +520,8 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "# Each top-level key is the private namespace of one ROS node. Units are SI\n";
   out << "# (m, s, rad/s); parameters ending in _deg are in degrees. Orientations are\n";
   out << "# [roll, pitch, yaw] applied as Rz(yaw) * Ry(pitch) * Rx(roll).\n";
-  out << "# The world file is chosen separately (launch argument `world`, or the viewer).\n\n";
+  out << "# The world file and the LiDAR model file are chosen separately (launch arguments\n";
+  out << "# `world` and `lidar`, or the viewer).\n\n";
 
   const SimulationConfig::Lidar& lidar = config.lidar;
   out << "sim_lidar:\n";
@@ -390,16 +529,6 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  lidar_frame: " << lidar.lidar_frame << "\n";
   out << "  tf_child_frame: " << lidar.tf_child_frame << "\n";
   out << "  point_time: " << lidar.point_time << "\n\n";
-  out << "  scan_rate: " << formatNumber(lidar.scan_rate) << "\n";
-  out << "  num_azimuth_steps: " << lidar.num_azimuth_steps << "\n";
-  out << "  num_rings: " << lidar.num_rings << "\n";
-  out << "  min_elevation_deg: " << formatNumber(lidar.min_elevation_deg) << "\n";
-  out << "  max_elevation_deg: " << formatNumber(lidar.max_elevation_deg) << "\n";
-  out << "  min_range: " << formatNumber(lidar.min_range) << "\n";
-  out << "  max_range: " << formatNumber(lidar.max_range) << "\n";
-  out << "  range_noise_stddev: " << formatNumber(lidar.range_noise_stddev) << "\n";
-  out << "  counterclockwise: " << (lidar.counterclockwise ? "true" : "false") << "\n";
-  out << "  azimuth_offset_deg: " << formatNumber(lidar.azimuth_offset_deg) << "\n";
   out << "  disable_skew: " << (lidar.disable_skew ? "true" : "false") << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";
   out << "  num_threads: " << lidar.num_threads << "\n\n";
@@ -457,22 +586,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "\n";
   writeMarker(out, "  ", "lidar_marker", drone.lidar_marker);
   writeMarker(out, "  ", "setpoint_marker", drone.setpoint_marker);
-
-  const std::string temporary = path + ".tmp";
-  {
-    std::ofstream file(temporary);
-    if (!file) {
-      throw std::runtime_error("Cannot write '" + temporary + "'");
-    }
-    file << out.str();
-    if (!file) {
-      throw std::runtime_error("Cannot write '" + temporary + "'");
-    }
-  }
-  if (std::rename(temporary.c_str(), path.c_str()) != 0) {
-    std::remove(temporary.c_str());
-    throw std::runtime_error("Cannot replace '" + path + "'");
-  }
+  writeFileAtomically(path, out.str());
 }
 
 }  // namespace lidar_sim

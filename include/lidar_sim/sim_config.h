@@ -30,11 +30,30 @@ struct WaypointSpec {
   double yaw_deg = 0.0;
 };
 
+/// Contents of a LiDAR model file (config/lidars/*.yaml): the sensor itself, independent of
+/// where it is mounted and of how the simulation runs. Angles are in degrees, as in the file.
+struct LidarModel {
+  std::string name;  ///< Display name, such as "Ouster OS1-64". Optional in the file.
+  double scan_rate = 10.0;
+  int num_azimuth_steps = 1024;
+  /// Evenly spaced rings. With a beam table these mirror it: its size, first and last angle.
+  int num_rings = 64;
+  double min_elevation_deg = -45.0;
+  double max_elevation_deg = 45.0;
+  /// Elevation of each ring, from the lowest up. Empty means evenly spaced rings.
+  std::vector<double> elevations_deg;
+  double min_range = 1.0;
+  double max_range = 100.0;
+  double range_noise_stddev = 0.0;
+  bool counterclockwise = false;
+  double azimuth_offset_deg = 180.0;
+};
+
 /// Contents of config/params.yaml.
 ///
-/// The same file feeds the ROS launch file and the standalone viewer. Elevations, mounts and
-/// waypoint headings stay in degrees here, matching the file, and are converted when a simulator
-/// config is built.
+/// The same file feeds the ROS launch file and the standalone viewer. Mounts and waypoint
+/// headings stay in degrees here, matching the file, and are converted when a simulator config
+/// is built. The LiDAR model is a separate file, see LidarModel.
 struct SimulationConfig {
   struct Lidar {
     std::string world_frame = "world";
@@ -43,23 +62,14 @@ struct SimulationConfig {
     std::string tf_child_frame = "lidar";
     /// Per-point timestamp layout: `sim`, `velodyne`, or `ouster`.
     std::string point_time = "sim";
-    double scan_rate = 10.0;
-    int num_azimuth_steps = 1024;
-    int num_rings = 64;
-    double min_elevation_deg = -45.0;
-    double max_elevation_deg = 45.0;
-    double min_range = 1.0;
-    double max_range = 100.0;
-    double range_noise_stddev = 0.0;
-    bool counterclockwise = false;
-    double azimuth_offset_deg = 180.0;
     bool disable_skew = false;
     double intensity = 60.0;
     int num_threads = 8;
     Eigen::Vector3d initial_position = Eigen::Vector3d(0.0, 0.0, 2.0);
     Eigen::Vector3d initial_rpy_deg = Eigen::Vector3d::Zero();
 
-    LidarConfig scannerConfig() const;
+    /// Scanner for `model` run with these settings.
+    LidarConfig scannerConfig(const LidarModel& model) const;
     Eigen::Quaterniond initialOrientation() const;
   } lidar;
 
@@ -124,6 +134,18 @@ SimulationConfig loadSimulationConfig(const std::string& path);
 /// Writes `config` as params.yaml. The file is replaced only after the new contents are complete.
 /// @throws std::runtime_error if the path cannot be written.
 void saveSimulationConfig(const std::string& path, const SimulationConfig& config);
+
+/// Parse a LiDAR model, given the root map of its file. `path` prefixes keys in error messages.
+/// @throws std::runtime_error if a required value is absent or mistyped.
+LidarModel parseLidarModel(const YAML::Node& node, const std::string& path);
+
+/// Reads a LiDAR model file.
+/// @throws std::runtime_error if the file is missing or a required value is absent or mistyped.
+LidarModel loadLidarModel(const std::string& path);
+
+/// Writes `model` as a LiDAR model file, replacing it only once the new contents are complete.
+/// @throws std::runtime_error if the path cannot be written.
+void saveLidarModel(const std::string& path, const LidarModel& model);
 
 }  // namespace lidar_sim
 

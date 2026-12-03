@@ -90,6 +90,7 @@ To publish the cloud somewhere else, remap it in a launch file:
 ```xml
 <node pkg="lidar_sim" type="sim_lidar" name="sim_lidar">
   <remap from="velodyne_points" to="/sensors/lidar/points"/>
-  <param name="world_file" value="$(find lidar_sim)/config/world.yaml"/>
+  <param name="world_file" value="$(find lidar_sim)/config/worlds/hangar_airplane.yaml"/>
+  <param name="lidar_file" value="$(find lidar_sim)/config/lidars/velodyne_vlp16.yaml"/>
 </node>
 ```

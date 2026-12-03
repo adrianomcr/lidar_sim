@@ -1,0 +1,15 @@
+# Velodyne HDL-32E at 10 Hz.
+# Datasheet: 32 channels from +10.67 to -30.67 deg every 1.33 deg, range 100 m, accuracy
+# +/- 2 cm typical, about 695,000 points/s, so 2170 firings per revolution at 10 Hz (0.17 deg).
+# The datasheet gives no minimum range; 1 m is assumed. The noise takes the accuracy as 2 sigma.
+name: Velodyne HDL-32E
+scan_rate: 10.0
+num_azimuth_steps: 2170
+num_rings: 32
+min_elevation_deg: -30.67
+max_elevation_deg: 10.67
+min_range: 1.0
+max_range: 100.0
+range_noise_stddev: 0.01
+counterclockwise: false     # clockwise seen from above
+azimuth_offset_deg: 180.0   # first firing towards -x

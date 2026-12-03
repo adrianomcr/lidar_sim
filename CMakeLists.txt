@@ -113,7 +113,7 @@ if(LIDAR_SIM_WITH_ROS)
   install(DIRECTORY config launch rviz
     DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
   )
-  catkin_install_python(PROGRAMS scripts/create_world.py
+  catkin_install_python(PROGRAMS scripts/create_worlds.py
     DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 endif()

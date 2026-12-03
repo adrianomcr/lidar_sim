@@ -1,0 +1,28 @@
+# Ouster OSDome-128 (Rev7), uniform beam spacing, 1024 x 10 Hz mode.
+# Datasheet: 180 deg vertical FOV, range 45 m at 80 % reflectivity (20 m at 10 %), minimum range
+# 0.5 m by default, precision 0.5 to 5 cm (1 sigma).
+# The beams fan from the horizon to the zenith, so one revolution covers the upper hemisphere.
+# Mount it with +z up for a ceiling view, or flip it (roll 180 deg) to look down.
+# Beam altitudes are the nominal table of the Ouster beam spacing guide, sorted. The real sensor
+# also offsets each beam in azimuth, which this model does not.
+name: Ouster OSDome-128
+scan_rate: 10.0
+num_azimuth_steps: 1024
+elevations_deg: [-0.79, 0.28, 1.04, 1.48, 2.24, 3.31, 4.06, 4.49, 5.24, 6.31,
+  7.05, 7.47, 8.21, 9.28, 10.02, 10.42, 11.15, 12.22, 12.96, 13.34,
+  14.07, 15.15, 15.87, 16.24, 16.96, 18.05, 18.77, 19.12, 19.84, 20.93,
+  21.65, 21.99, 22.7, 23.8, 24.51, 24.83, 25.54, 26.65, 27.36, 27.66,
+  28.37, 29.49, 30.2, 30.48, 31.18, 32.32, 33.03, 33.29, 33.99, 35.14,
+  35.85, 36.08, 36.78, 37.96, 38.66, 38.87, 39.57, 40.77, 41.47, 41.65,
+  42.35, 43.58, 44.28, 44.43, 45.12, 46.38, 47.08, 47.2, 47.89, 49.19,
+  49.89, 49.96, 50.65, 52, 52.7, 52.72, 53.41, 54.81, 55.48, 55.51,
+  56.17, 57.62, 58.23, 58.33, 58.92, 60.44, 60.98, 61.15, 61.66, 63.27,
+  63.71, 63.98, 64.39, 66.11, 66.43, 66.82, 67.1, 68.95, 69.12, 69.67,
+  69.79, 71.77, 71.81, 72.43, 72.52, 74.35, 74.67, 74.98, 75.39, 76.82,
+  77.4, 77.54, 78.25, 79.06, 79.57, 80.39, 80.9, 81.1, 81.26, 82.01,
+  82.07, 82.14, 83.2, 83.88, 85.81, 86.37, 87.35, 87.39]
+min_range: 0.5
+max_range: 45.0
+range_noise_stddev: 0.01
+counterclockwise: false     # clockwise seen from above
+azimuth_offset_deg: 180.0   # first column fired towards -x, the connector side

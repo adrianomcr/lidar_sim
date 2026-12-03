@@ -1,11 +1,13 @@
 #include "main_window.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -113,7 +115,9 @@ void MainWindow::buildUi() {
   auto* fit_button = new QPushButton("Fit", this);
   pause_button_->setEnabled(false);
   apply_button_->setToolTip("Send the form to the running view");
-  save_button->setToolTip("Write the form to the parameter file, then apply it");
+  save_button->setToolTip(
+      "Write the form to the parameter file, then apply it. The LiDAR model is saved with "
+      "Save model as");
   play_button_->setToolTip("Play the circle or the drone mission (Space in the 3D view)");
   reset_button->setToolTip("Restart the running simulation at t = 0");
   fit_button->setToolTip("Frame the scene (F)");
@@ -173,8 +177,8 @@ void MainWindow::buildUi() {
   auto* panel_layout = new QVBoxLayout(panel);
   panel_layout->setContentsMargins(8, 8, 8, 8);
   auto* intro = new QLabel(
-      "Runs without ROS. The parameter file is the same config/params.yaml the launch file loads. "
-      "Large planes are drawn translucent so a closed scene stays visible.",
+      "Runs without ROS. The LiDAR models of config/lidars and config/params.yaml are the files "
+      "the launch file loads. Large planes are drawn translucent so a closed scene stays visible.",
       panel);
   intro->setWordWrap(true);
   panel_layout->addWidget(intro);
@@ -193,40 +197,71 @@ void MainWindow::buildUi() {
     QObject::connect(button, &QPushButton::clicked, this, on_button);
   };
   fileRow("World", world_path_, "Browse", [this] { browseWorld(); });
+  {
+    auto* row = new QHBoxLayout();
+    lidar_model_ = new QComboBox(files);
+    lidar_model_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    lidar_model_->setMinimumContentsLength(12);
+    auto* button = new QPushButton("Browse", files);
+    row->addWidget(new QLabel("LiDAR", files));
+    row->addWidget(lidar_model_, 1);
+    row->addWidget(button);
+    files_layout->addLayout(row);
+    QObject::connect(button, &QPushButton::clicked, this, [this] { browseLidar(); });
+    QObject::connect(lidar_model_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                     [this](int) { loadLidar(); });
+  }
   fileRow("Params", params_path_, "Browse", [this] { browseParams(); });
   auto* reload_row = new QHBoxLayout();
-  auto* reload_world = new QPushButton("Reload world", files);
-  auto* reload_params = new QPushButton("Reload parameters", files);
+  auto* reload_world = new QPushButton("World", files);
+  auto* reload_lidar = new QPushButton("LiDAR", files);
+  auto* reload_params = new QPushButton("Parameters", files);
+  reload_world->setToolTip("Read the world file again");
+  reload_lidar->setToolTip("Read the LiDAR model file again");
+  reload_params->setToolTip("Read the parameter file again");
+  reload_row->addWidget(new QLabel("Reload", files));
   reload_row->addWidget(reload_world);
+  reload_row->addWidget(reload_lidar);
   reload_row->addWidget(reload_params);
   files_layout->addLayout(reload_row);
   panel_layout->addWidget(files);
 
-  auto* lidar_box = new QGroupBox("LiDAR", panel);
-  auto* lidar_form = new QFormLayout(lidar_box);
-  scan_rate_ = addDouble(lidar_form, "Scan rate", 0.1, 100.0, " Hz");
-  azimuth_steps_ = addInt(lidar_form, "Azimuth steps", 1, 20000, "");
-  num_rings_ = addInt(lidar_form, "Rings", 1, 256, "");
-  min_elevation_ = addDouble(lidar_form, "Min elevation", -89.0, 89.0, " deg");
-  max_elevation_ = addDouble(lidar_form, "Max elevation", -89.0, 89.0, " deg");
-  min_range_ = addDouble(lidar_form, "Min range", 0.0, 10000.0, " m");
-  max_range_ = addDouble(lidar_form, "Max range", 0.1, 10000.0, " m");
-  range_noise_ = addDouble(lidar_form, "Range noise", 0.0, 100.0, " m");
+  auto* model_box = new QGroupBox("LiDAR model", panel);
+  auto* model_form = new QFormLayout(model_box);
+  scan_rate_ = addDouble(model_form, "Scan rate", 0.1, 100.0, " Hz");
+  azimuth_steps_ = addInt(model_form, "Azimuth steps", 1, 20000, "");
+  num_rings_ = addInt(model_form, "Rings", 1, 1024, "");
+  min_elevation_ = addDouble(model_form, "Min elevation", -90.0, 90.0, " deg");
+  max_elevation_ = addDouble(model_form, "Max elevation", -90.0, 90.0, " deg");
+  beam_layout_ = new QLabel(model_box);
+  beam_layout_->setWordWrap(true);
+  model_form->addRow("Beams", beam_layout_);
+  min_range_ = addDouble(model_form, "Min range", 0.0, 10000.0, " m");
+  max_range_ = addDouble(model_form, "Max range", 0.1, 10000.0, " m");
+  range_noise_ = addDouble(model_form, "Range noise", 0.0, 100.0, " m");
   range_noise_->setSingleStep(0.01);
-  counterclockwise_ = new QCheckBox("Counterclockwise", lidar_box);
-  counterclockwise_->setToolTip(
-      "Spin seen from above. Unchecked is clockwise, a negative rotation about +z.");
-  azimuth_offset_ = addDouble(lidar_form, "Azimuth offset", -360.0, 360.0, " deg");
+  azimuth_offset_ = addDouble(model_form, "Azimuth offset", -360.0, 360.0, " deg");
   azimuth_offset_->setSingleStep(1.0);
   azimuth_offset_->setToolTip("Azimuth of the first firing. 0 is +x (forward), 180 is -x (the back).");
+  counterclockwise_ = new QCheckBox("Counterclockwise", model_box);
+  counterclockwise_->setToolTip(
+      "Spin seen from above. Unchecked is clockwise, a negative rotation about +z.");
+  model_form->addRow(counterclockwise_);
+  QObject::connect(counterclockwise_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
+  auto* save_model = new QPushButton("Save model as...", model_box);
+  save_model->setToolTip("Write these fields to a new LiDAR model file and select it");
+  model_form->addRow(save_model);
+  QObject::connect(save_model, &QPushButton::clicked, this, [this] { saveLidarAs(); });
+  panel_layout->addWidget(model_box);
+
+  auto* lidar_box = new QGroupBox("LiDAR", panel);
+  auto* lidar_form = new QFormLayout(lidar_box);
   disable_skew_ = new QCheckBox("Disable skew", lidar_box);
   disable_skew_->setToolTip(
       "Cast every beam from the pose at the start of the revolution. The scan still waits until "
       "the period ends.");
   lidar_form->addRow(disable_skew_);
   QObject::connect(disable_skew_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
-  lidar_form->addRow(counterclockwise_);
-  QObject::connect(counterclockwise_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
@@ -238,7 +273,7 @@ void MainWindow::buildUi() {
   motion_mode_->addItem("Static pose", static_cast<int>(MotionMode::Static));
   motion_mode_->addItem("Circle", static_cast<int>(MotionMode::Circle));
   motion_mode_->addItem("Drone", static_cast<int>(MotionMode::Drone));
-  motion_mode_->setCurrentIndex(2);
+  motion_mode_->setCurrentIndex(1);
   auto* mode_row = new QHBoxLayout();
   mode_row->addWidget(new QLabel("Motion", panel));
   mode_row->addWidget(motion_mode_, 1);
@@ -316,7 +351,7 @@ void MainWindow::buildUi() {
   waypoint_buttons->addWidget(remove_waypoint);
   drone_layout->addLayout(waypoint_buttons);
   stack->addWidget(drone_page);
-  stack->setCurrentIndex(2);
+  stack->setCurrentIndex(1);
   panel_layout->addWidget(stack);
   panel_layout->addStretch(1);
 
@@ -346,6 +381,7 @@ void MainWindow::buildUi() {
   QObject::connect(reset_button, &QPushButton::clicked, this, [this] { session_.resetTime(); });
   QObject::connect(fit_button, &QPushButton::clicked, this, [this] { frameView(); });
   QObject::connect(reload_world, &QPushButton::clicked, this, [this] { reloadWorld(); });
+  QObject::connect(reload_lidar, &QPushButton::clicked, this, [this] { loadLidar(); });
   QObject::connect(reload_params, &QPushButton::clicked, this, [this] { loadParams(); });
   QObject::connect(speed_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
     session_.setSpeed(speed_->currentData().toDouble());
@@ -484,16 +520,6 @@ void MainWindow::fillForm(const SimulationConfig& config) {
     z->setValue(value.z());
   };
 
-  set(scan_rate_, config.lidar.scan_rate);
-  azimuth_steps_->setValue(config.lidar.num_azimuth_steps);
-  num_rings_->setValue(config.lidar.num_rings);
-  set(min_elevation_, config.lidar.min_elevation_deg);
-  set(max_elevation_, config.lidar.max_elevation_deg);
-  set(min_range_, config.lidar.min_range);
-  set(max_range_, config.lidar.max_range);
-  set(range_noise_, config.lidar.range_noise_stddev);
-  counterclockwise_->setChecked(config.lidar.counterclockwise);
-  set(azimuth_offset_, config.lidar.azimuth_offset_deg);
   disable_skew_->setChecked(config.lidar.disable_skew);
   set(intensity_, config.lidar.intensity);
   num_threads_->setValue(config.lidar.num_threads);
@@ -536,21 +562,51 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   }
 }
 
+void MainWindow::fillModel(const LidarModel& model) {
+  filling_form_ = true;
+  scan_rate_->setValue(model.scan_rate);
+  azimuth_steps_->setValue(model.num_azimuth_steps);
+  num_rings_->setValue(model.num_rings);
+  min_elevation_->setValue(model.min_elevation_deg);
+  max_elevation_->setValue(model.max_elevation_deg);
+  const bool table = !model.elevations_deg.empty();
+  for (QWidget* box : std::initializer_list<QWidget*>{num_rings_, min_elevation_, max_elevation_}) {
+    box->setEnabled(!table);
+    box->setToolTip(table ? "Set by the beam table of the model file" : QString());
+  }
+  beam_layout_->setText(
+      table ? QString("Table of %1 angles from the model file").arg(model.elevations_deg.size())
+            : QString("Evenly spaced"));
+  min_range_->setValue(model.min_range);
+  max_range_->setValue(model.max_range);
+  range_noise_->setValue(model.range_noise_stddev);
+  counterclockwise_->setChecked(model.counterclockwise);
+  azimuth_offset_->setValue(model.azimuth_offset_deg);
+  filling_form_ = false;
+}
+
+LidarModel MainWindow::readModel() const {
+  LidarModel model = loaded_model_;
+  model.scan_rate = scan_rate_->value();
+  model.num_azimuth_steps = azimuth_steps_->value();
+  if (model.elevations_deg.empty()) {
+    model.num_rings = num_rings_->value();
+    model.min_elevation_deg = min_elevation_->value();
+    model.max_elevation_deg = max_elevation_->value();
+  }
+  model.min_range = min_range_->value();
+  model.max_range = max_range_->value();
+  model.range_noise_stddev = range_noise_->value();
+  model.counterclockwise = counterclockwise_->isChecked();
+  model.azimuth_offset_deg = azimuth_offset_->value();
+  return model;
+}
+
 SimulationConfig MainWindow::readForm() const {
   SimulationConfig config = loaded_config_;
   const auto vec3 = [](const QDoubleSpinBox* x, const QDoubleSpinBox* y, const QDoubleSpinBox* z) {
     return Eigen::Vector3d(x->value(), y->value(), z->value());
   };
-  config.lidar.scan_rate = scan_rate_->value();
-  config.lidar.num_azimuth_steps = azimuth_steps_->value();
-  config.lidar.num_rings = num_rings_->value();
-  config.lidar.min_elevation_deg = min_elevation_->value();
-  config.lidar.max_elevation_deg = max_elevation_->value();
-  config.lidar.min_range = min_range_->value();
-  config.lidar.max_range = max_range_->value();
-  config.lidar.range_noise_stddev = range_noise_->value();
-  config.lidar.counterclockwise = counterclockwise_->isChecked();
-  config.lidar.azimuth_offset_deg = azimuth_offset_->value();
   config.lidar.disable_skew = disable_skew_->isChecked();
   config.lidar.intensity = intensity_->value();
   config.lidar.num_threads = num_threads_->value();
@@ -621,7 +677,7 @@ SimulationConfig MainWindow::readForm() const {
   return config;
 }
 
-void MainWindow::validate(const SimulationConfig& config) const {
+void MainWindow::validate(const SimulationConfig& config, const LidarModel& model) const {
   auto check = [](const char* name, auto&& build) {
     try {
       build();
@@ -629,7 +685,7 @@ void MainWindow::validate(const SimulationConfig& config) const {
       throw std::runtime_error(std::string(name) + ": " + error.what());
     }
   };
-  check("LiDAR", [&] { LidarScanner scanner(config.lidar.scannerConfig()); });
+  check("LiDAR", [&] { LidarScanner scanner(config.lidar.scannerConfig(model)); });
   if (!(config.motion.update_rate > 0.0)) {
     throw std::runtime_error("Circle: update_rate must be positive");
   }
@@ -645,11 +701,13 @@ void MainWindow::applyWithWorld(const std::shared_ptr<const World>& world) {
     throw std::runtime_error("Load a world file first");
   }
   SimulationConfig config = readForm();
-  validate(config);
+  LidarModel model = readModel();
+  validate(config, model);
   const MotionMode mode = currentMode();
   const bool was_playing = session_.playing();
-  session_.start(config, mode, world);
+  session_.start(config, model, mode, world);
   loaded_config_ = std::move(config);
+  loaded_model_ = std::move(model);
   world_ = world;
   running_mode_ = mode;
   object_count_ = world_->size();
@@ -666,14 +724,19 @@ void MainWindow::applyWithWorld(const std::shared_ptr<const World>& world) {
   }
 }
 
-void MainWindow::loadFiles(const QString& world_path, const QString& params_path) {
+void MainWindow::loadFiles(const QString& world_path, const QString& lidar_path,
+                           const QString& params_path) {
   world_path_->setText(world_path);
+  listLidarModels(QFileInfo(lidar_path).absolutePath(), lidar_path);
   params_path_->setText(params_path);
   try {
+    LidarModel model = loadLidarModel(lidar_path.toStdString());
     SimulationConfig config = loadSimulationConfig(params_path.toStdString());
     const std::vector<PrimitiveSpec> objects = loadWorldSpec(world_path.toStdString());
     auto world = std::make_shared<const World>(buildWorld(objects));
     SceneMesh mesh = buildSceneMesh(objects);
+    fillModel(model);
+    loaded_model_ = std::move(model);
     fillForm(config);
     loaded_config_ = std::move(config);
     bounds_min_ = mesh.bounds_min;
@@ -704,6 +767,92 @@ void MainWindow::reloadWorld() {
   }
 }
 
+void MainWindow::listLidarModels(const QString& directory, const QString& selected) {
+  QSignalBlocker blocker(lidar_model_);
+  lidar_model_->clear();
+  const QFileInfoList files =
+      QDir(directory).entryInfoList({"*.yaml", "*.yml"}, QDir::Files, QDir::Name);
+  for (const QFileInfo& file : files) {
+    QString label = file.completeBaseName();
+    try {
+      const LidarModel model = loadLidarModel(file.absoluteFilePath().toStdString());
+      if (!model.name.empty()) {
+        label = QString::fromStdString(model.name);
+      }
+    } catch (const std::exception&) {
+      label += " (invalid)";
+    }
+    lidar_model_->addItem(label, file.absoluteFilePath());
+    lidar_model_->setItemData(lidar_model_->count() - 1, file.absoluteFilePath(), Qt::ToolTipRole);
+  }
+  selectLidarPath(selected);
+}
+
+void MainWindow::selectLidarPath(const QString& path) {
+  QSignalBlocker blocker(lidar_model_);
+  const QString absolute = QFileInfo(path).absoluteFilePath();
+  int index = lidar_model_->findData(absolute);
+  if (index < 0) {
+    lidar_model_->addItem(QFileInfo(path).fileName(), absolute);
+    index = lidar_model_->count() - 1;
+    lidar_model_->setItemData(index, absolute, Qt::ToolTipRole);
+  }
+  lidar_model_->setCurrentIndex(index);
+}
+
+QString MainWindow::lidarPath() const { return lidar_model_->currentData().toString(); }
+
+void MainWindow::loadLidar() {
+  try {
+    LidarModel model = loadLidarModel(lidarPath().toStdString());
+    fillModel(model);
+    loaded_model_ = std::move(model);
+    if (world_) {
+      applyWithWorld(world_);
+    }
+    statusBar()->showMessage("Loaded " + lidarPath());
+  } catch (const std::exception& error) {
+    showError(this, error);
+  }
+}
+
+void MainWindow::browseLidar() {
+  const QString path = QFileDialog::getOpenFileName(this, "LiDAR model", lidarPath(),
+                                                   "YAML (*.yaml *.yml)");
+  if (path.isEmpty()) {
+    return;
+  }
+  selectLidarPath(path);
+  loadLidar();
+}
+
+void MainWindow::saveLidarAs() {
+  try {
+    const QString suggested = QFileInfo(lidarPath()).absolutePath() + "/my_lidar.yaml";
+    const QString path = QFileDialog::getSaveFileName(this, "Save LiDAR model", suggested,
+                                                      "YAML (*.yaml *.yml)");
+    if (path.isEmpty()) {
+      return;
+    }
+    LidarModel model = readModel();
+    validate(readForm(), model);
+    // A copy saved under a new file name is a new model, not the one it was edited from.
+    if (QFileInfo(path).absoluteFilePath() != QFileInfo(lidarPath()).absoluteFilePath()) {
+      model.name = QFileInfo(path).completeBaseName().toStdString();
+    }
+    saveLidarModel(path.toStdString(), model);
+    if (QFileInfo(path).absolutePath() == QFileInfo(lidarPath()).absolutePath()) {
+      listLidarModels(QFileInfo(path).absolutePath(), path);
+    } else {
+      selectLidarPath(path);
+    }
+    loadLidar();
+    statusBar()->showMessage("Saved " + path);
+  } catch (const std::exception& error) {
+    showError(this, error);
+  }
+}
+
 void MainWindow::loadParams() {
   try {
     SimulationConfig config = loadSimulationConfig(params_path_->text().toStdString());
@@ -729,7 +878,7 @@ void MainWindow::saveParams() {
       params_path_->setText(path);
     }
     SimulationConfig config = readForm();
-    validate(config);
+    validate(config, readModel());
     saveSimulationConfig(params_path_->text().toStdString(), config);
     loaded_config_ = config;
     if (world_) {
@@ -846,7 +995,7 @@ void MainWindow::onTick() {
     mode = "drone";
   }
   const QString state = session_.playing() ? "Playing" : "Paused";
-  const double period_ms = 1000.0 / std::max(loaded_config_.lidar.scan_rate, 1e-6);
+  const double period_ms = 1000.0 / std::max(loaded_model_.scan_rate, 1e-6);
   QString text = QString("%1 | %2 | t = %3 s | %4 points | compute %5 / %6 ms | %7 objects")
                      .arg(state)
                      .arg(mode)
