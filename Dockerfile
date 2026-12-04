@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y \
     ros-noetic-tf2-ros \
     ros-noetic-rosbridge-suite \
     ros-noetic-dynamic-reconfigure \
-    && rm -rf /var/lib/apt/lists/*
+    nano
 
 # Copy your package to the workspace
 WORKDIR /root/catkin_ws/src
