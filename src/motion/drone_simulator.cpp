@@ -12,14 +12,15 @@ DroneSimulator::DroneSimulator(const Config& config)
 }
 
 void DroneSimulator::step(double t, double dt) {
-  target_ = mission_.activeWaypoint(t);
+  time_ = t;
+  target_ = has_goal_ ? goal_ : mission_.activeWaypoint(t);
 
   QuadrotorCommand command = controller_.compute(state_, target_);
-  if (t < config_.hover_duration) {
+  if (!has_goal_ && t < config_.hover_duration) {
     command.thrust = config_.gravity;
     command.body_rates.setZero();
   }
-  if (state_.position.z() < config_.min_attitude_control_altitude) {
+  if (!has_goal_ && state_.position.z() < config_.min_attitude_control_altitude) {
     command.body_rates.setZero();
   }
 
@@ -34,6 +35,17 @@ void DroneSimulator::step(double t, double dt) {
   state_.angular_velocity = command.body_rates;
   state_.integrate(acceleration, dt);
   imu_ = measureImu(state_, specific_force, config_.lidar_mount);
+}
+
+void DroneSimulator::setGoal(const Waypoint& goal) {
+  goal_ = goal;
+  has_goal_ = true;
+  target_ = goal_;
+}
+
+void DroneSimulator::clearGoal() {
+  has_goal_ = false;
+  target_ = mission_.activeWaypoint(time_);
 }
 
 }  // namespace lidar_sim

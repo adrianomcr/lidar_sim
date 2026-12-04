@@ -21,10 +21,12 @@ RUN apt-get update && apt-get install -y \
     python3-pip \
     python3-catkin-tools \
     ros-noetic-rviz \
+    ros-noetic-interactive-markers \
+    ros-noetic-python-qt-binding \
     ros-noetic-tf2-ros \
     ros-noetic-rosbridge-suite \
     ros-noetic-dynamic-reconfigure \
-    && rm -rf /var/lib/apt/lists/*
+    nano
 
 # Copy your package to the workspace
 WORKDIR /root/catkin_ws/src

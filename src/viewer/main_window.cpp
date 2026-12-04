@@ -7,6 +7,7 @@
 #include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDial>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -72,6 +73,11 @@ class IntBox : public QSpinBox {
 };
 
 QString numberText(double value) { return QString::number(value, 'g', 10); }
+
+/// Dial value of a yaw in [-180, 180] deg: the goal dial holds yaw + 180.
+int dialFromYaw(double degrees) {
+  return static_cast<int>((std::lround(degrees) % 360 + 540) % 360);
+}
 
 void showError(QWidget* parent, const std::exception& error) {
   QMessageBox::warning(parent, "lidar_sim", QString::fromStdString(error.what()));
@@ -316,6 +322,7 @@ void MainWindow::buildUi() {
 
   auto* drone_page = new QWidget(stack);
   auto* drone_layout = new QVBoxLayout(drone_page);
+  drone_layout->addWidget(buildGoalBox(drone_page));
   auto* drone_form_widget = new QWidget(drone_page);
   auto* drone_form = new QFormLayout(drone_form_widget);
   drone_form->setContentsMargins(0, 0, 0, 0);
@@ -481,6 +488,127 @@ void MainWindow::addVector(QFormLayout* form, const QString& label, QDoubleSpinB
     *boxes[i] = box;
   }
   form->addRow(label, row);
+}
+
+QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
+  auto* box = new QGroupBox("Goal", parent);
+  box->setToolTip("Moves the drone while it flies, also when paused. Not saved to the file.");
+  auto* form = new QFormLayout(box);
+  goal_enabled_ = new QCheckBox("Fly to this goal instead of the waypoints", box);
+  form->addRow(goal_enabled_);
+  QObject::connect(goal_enabled_, &QCheckBox::toggled, this,
+                   [this](bool on) { setGoalEnabled(on); });
+
+  const char* labels[] = {"X", "Y", "Z"};
+  for (int i = 0; i < 3; ++i) {
+    auto* row = new QWidget(box);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* slider = new QSlider(Qt::Horizontal, row);
+    auto* value = new DoubleBox(row);
+    value->setRange(-10000.0, 10000.0);
+    value->setDecimals(2);
+    value->setSingleStep(0.1);
+    value->setSuffix(" m");
+    value->setFocusPolicy(Qt::StrongFocus);
+    layout->addWidget(slider, 1);
+    layout->addWidget(value);
+    form->addRow(labels[i], row);
+    goal_slider_[i] = slider;
+    goal_position_[i] = value;
+    // The slider counts decimeters; the box holds the value.
+    QObject::connect(slider, &QSlider::valueChanged, this,
+                     [value](int decimeters) { value->setValue(decimeters / 10.0); });
+    QObject::connect(value, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+                     [this, slider](double meters) {
+                       QSignalBlocker blocker(slider);
+                       slider->setValue(static_cast<int>(std::lround(meters * 10.0)));
+                       sendGoal();
+                     });
+  }
+
+  auto* yaw_row = new QWidget(box);
+  auto* yaw_layout = new QHBoxLayout(yaw_row);
+  yaw_layout->setContentsMargins(0, 0, 0, 0);
+  // Qt draws dial value 0 at the bottom, growing counterclockwise once inverted. The dial holds
+  // yaw + 180, so yaw 0 (+x) points up and +90 (+y) left, as seen from above.
+  goal_dial_ = new QDial(yaw_row);
+  goal_dial_->setRange(0, 359);
+  goal_dial_->setWrapping(true);
+  goal_dial_->setNotchesVisible(true);
+  goal_dial_->setNotchTarget(8.0);
+  goal_dial_->setInvertedAppearance(true);
+  goal_dial_->setFixedSize(64, 64);
+  goal_yaw_ = new DoubleBox(yaw_row);
+  goal_yaw_->setRange(-180.0, 180.0);
+  goal_yaw_->setDecimals(1);
+  goal_yaw_->setSingleStep(5.0);
+  goal_yaw_->setSuffix(" deg");
+  goal_yaw_->setWrapping(true);
+  goal_yaw_->setFocusPolicy(Qt::StrongFocus);
+  yaw_layout->addWidget(goal_dial_);
+  yaw_layout->addStretch(1);
+  yaw_layout->addWidget(goal_yaw_);
+  form->addRow("Yaw", yaw_row);
+  QObject::connect(goal_dial_, &QDial::valueChanged, this,
+                   [this](int value) { goal_yaw_->setValue(std::remainder(value - 180, 360.0)); });
+  QObject::connect(goal_yaw_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+                   [this](double degrees) {
+                     QSignalBlocker blocker(goal_dial_);
+                     goal_dial_->setValue(dialFromYaw(degrees));
+                     sendGoal();
+                   });
+  setGoalRanges();
+  return box;
+}
+
+void MainWindow::setGoalRanges() {
+  for (int i = 0; i < 3; ++i) {
+    QSignalBlocker blocker(goal_slider_[i]);
+    goal_slider_[i]->setRange(static_cast<int>(std::floor(bounds_min_[i] * 10.0)) - 10,
+                              static_cast<int>(std::ceil(bounds_max_[i] * 10.0)) + 10);
+    goal_slider_[i]->setValue(static_cast<int>(std::lround(goal_position_[i]->value() * 10.0)));
+  }
+}
+
+void MainWindow::setGoalEnabled(bool enabled) {
+  if (!enabled) {
+    session_.clearDroneGoal();
+    return;
+  }
+  // Start from the target the drone already flies to, so it does not jump.
+  Eigen::Vector3d position(drone_x_->value(), drone_y_->value(), drone_z_->value());
+  double yaw_deg = drone_yaw_->value();
+  const SimulationSession::Snapshot snap = session_.snapshotFor(point_revision_, line_revision_);
+  if (snap.has_target) {
+    position = snap.target.position;
+    yaw_deg = snap.target.yaw * 180.0 / M_PI;
+  }
+  for (int i = 0; i < 3; ++i) {
+    QSignalBlocker blocker(goal_position_[i]);
+    goal_position_[i]->setValue(position[i]);
+  }
+  {
+    QSignalBlocker blocker(goal_yaw_);
+    goal_yaw_->setValue(std::remainder(yaw_deg, 360.0));
+  }
+  setGoalRanges();
+  {
+    QSignalBlocker blocker(goal_dial_);
+    goal_dial_->setValue(dialFromYaw(goal_yaw_->value()));
+  }
+  sendGoal();
+}
+
+void MainWindow::sendGoal() {
+  if (goal_enabled_ == nullptr || !goal_enabled_->isChecked()) {
+    return;
+  }
+  Waypoint goal;
+  goal.position = Eigen::Vector3d(goal_position_[0]->value(), goal_position_[1]->value(),
+                                  goal_position_[2]->value());
+  goal.yaw = goal_yaw_->value() * M_PI / 180.0;
+  session_.setDroneGoal(goal);
 }
 
 void MainWindow::markDirty() {
@@ -741,6 +869,7 @@ void MainWindow::loadFiles(const QString& world_path, const QString& lidar_path,
     loaded_config_ = std::move(config);
     bounds_min_ = mesh.bounds_min;
     bounds_max_ = mesh.bounds_max;
+    setGoalRanges();
     view_->setScene(std::move(mesh));
     applyWithWorld(world);
     frameView();
@@ -759,6 +888,7 @@ void MainWindow::reloadWorld() {
     applyWithWorld(world);
     bounds_min_ = mesh.bounds_min;
     bounds_max_ = mesh.bounds_max;
+    setGoalRanges();
     view_->setScene(std::move(mesh));
     frameView();
     setWindowTitle(QString("lidar_sim — %1").arg(QFileInfo(path).fileName()));

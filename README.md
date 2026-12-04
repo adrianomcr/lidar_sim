@@ -98,19 +98,25 @@ Launch arguments:
 | `params` | `config/params.yaml` | Parameters of all nodes |
 | `motion` | `sim_motion` | Node that moves the LiDAR: `sim_motion` or `sim_drone` |
 | `rviz` | `true` | Start RViz |
+| `goal_knobs` | `false` | Open a window of sliders and a yaw dial that publish `drone_goal`. Use with `sim_drone` |
 
-For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`.
+For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`,
+or `roslaunch lidar_sim example.launch motion:=sim_drone goal_knobs:=true` to fly the drone by hand.
 
 ### Nodes
 
 - `sim_lidar` subscribes to `lidar_odom_gt` (`nav_msgs/Odometry`, the sensor pose) and publishes
   `velodyne_points` (`sensor_msgs/PointCloud2` with fields `x y z intensity ring azimuth distance`,
   a timestamp, and `return_number`) and the ground-truth TF `world -> tf_child_frame`
-  (the same as `lidar` unless you set another child, such as `lidar_gt`, for a SLAM).
+  (the same as `lidar` unless you set another child, such as `lidar_gt`). Set `tf_inverse`
+  to publish `lidar -> world` instead, so a SLAM can parent `lidar`.
 - `sim_motion` moves the LiDAR along a circle. It publishes `lidar_odom_gt`, `imu/data` and the
   `marker_lidar` marker.
 - `sim_drone` flies a quadrotor carrying the LiDAR through a waypoint mission. Besides the topics
-  of `sim_motion`, it publishes `drone_odom_gt` and the `marker_setpoint` marker.
+  of `sim_motion`, it publishes `drone_odom_gt` and the `marker_setpoint` marker. Dragging the
+  "Drone goal" marker in RViz, or publishing a pose on `drone_goal`, replaces the mission with
+  that goal. The viewer has the same control as sliders and a yaw dial
+  ([live goal](docs/motion_models.md#live-goal)).
 - `investigate` prints a few points of `velodyne_points`, useful for debugging.
 
 

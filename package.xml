@@ -13,6 +13,7 @@
   <buildtool_depend>catkin</buildtool_depend>
 
   <depend>geometry_msgs</depend>
+  <depend>interactive_markers</depend>
   <depend>nav_msgs</depend>
   <depend>roscpp</depend>
   <depend>sensor_msgs</depend>
@@ -22,5 +23,7 @@
   <depend>yaml-cpp</depend>
 
   <exec_depend>rviz</exec_depend>
+  <exec_depend>rospy</exec_depend>
+  <exec_depend>python_qt_binding</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 </package>

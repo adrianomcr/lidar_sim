@@ -362,6 +362,13 @@ SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::stri
   if (lidar.tf_child_frame.empty()) {
     lidar.tf_child_frame = lidar.lidar_frame;
   }
+  if (hasKey(node, "tf_inverse")) {
+    lidar.tf_inverse = readBool(node, "tf_inverse", path);
+  }
+  if (lidar.tf_inverse && lidar.world_frame == lidar.lidar_frame) {
+    throw std::runtime_error("'" + path +
+                             "': tf_inverse needs world_frame and lidar_frame to differ");
+  }
   if (hasKey(node, "point_time")) {
     lidar.point_time = readString(node, "point_time", path);
   }
@@ -528,6 +535,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  world_frame: " << lidar.world_frame << "\n";
   out << "  lidar_frame: " << lidar.lidar_frame << "\n";
   out << "  tf_child_frame: " << lidar.tf_child_frame << "\n";
+  out << "  tf_inverse: " << (lidar.tf_inverse ? "true" : "false") << "\n";
   out << "  point_time: " << lidar.point_time << "\n\n";
   out << "  disable_skew: " << (lidar.disable_skew ? "true" : "false") << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";

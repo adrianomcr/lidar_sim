@@ -14,6 +14,7 @@ endif()
 
 find_package(catkin QUIET COMPONENTS
   geometry_msgs
+  interactive_markers
   nav_msgs
   roscpp
   sensor_msgs
@@ -42,7 +43,7 @@ if(LIDAR_SIM_WITH_ROS)
   catkin_package(
     INCLUDE_DIRS include
     LIBRARIES lidar_sim_core lidar_sim_ros
-    CATKIN_DEPENDS geometry_msgs nav_msgs roscpp sensor_msgs tf2_ros visualization_msgs
+    CATKIN_DEPENDS geometry_msgs interactive_markers nav_msgs roscpp sensor_msgs tf2_ros visualization_msgs
     DEPENDS EIGEN3 YAML_CPP
   )
 else()
@@ -113,7 +114,7 @@ if(LIDAR_SIM_WITH_ROS)
   install(DIRECTORY config launch rviz
     DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
   )
-  catkin_install_python(PROGRAMS scripts/create_worlds.py
+  catkin_install_python(PROGRAMS scripts/create_worlds.py scripts/goal_knobs.py
     DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 endif()
