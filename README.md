@@ -103,6 +103,21 @@ Launch arguments:
 For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`,
 or `roslaunch lidar_sim example.launch motion:=sim_drone goal_knobs:=true` to fly the drone by hand.
 
+### The viewer as a ROS node
+
+A viewer built by catkin has a ROS box. Checking "Publish on ROS" makes the viewer the node
+`lidar_sim_viewer`: what it simulates and draws is also published, with the topics and TF of
+`sim_lidar` and of the motion node. No launch file or RViz is needed. The viewer offers to start
+`roscore` when no master answers. While publishing, the simulation runs in real time (1x), and Pause
+stops the messages. From a terminal:
+
+```bash
+rosrun lidar_sim lidar_sim_viewer --ros --motion drone
+```
+
+Do not run it next to `example.launch`, which publishes the same topics
+([details](docs/ros_interface.md#publishing-from-the-viewer)).
+
 ### Nodes
 
 - `sim_lidar` subscribes to `lidar_odom_gt` (`nav_msgs/Odometry`, the sensor pose) and publishes
@@ -215,7 +230,8 @@ The package is split in two libraries, plus a Qt viewer that does not need ROS:
   `DroneSimulator` (quadrotor controller and waypoint mission).
 - `lidar_sim_ros` wraps the core in ROS nodes (`include/lidar_sim/ros`): parameter loading,
   message conversions and the node classes used by the executables in `src/nodes`.
-- `lidar_sim_viewer` (`src/viewer`) is the Qt window described above. It links only the core.
+- `lidar_sim_viewer` (`src/viewer`) is the Qt window described above. The plain CMake build links
+  only the core; the catkin build also links `lidar_sim_ros`, for the ROS box.
 
 The LiDAR can therefore be simulated without ROS:
 

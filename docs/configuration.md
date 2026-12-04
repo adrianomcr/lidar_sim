@@ -228,7 +228,11 @@ Qt 5 or Qt 6 is installed.
 ```bash
 lidar_sim_viewer
 lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
+lidar_sim_viewer --motion drone --ros   # catkin build only: publish on ROS and play
 ```
+
+`--motion static|circle|drone` picks the motion at startup. `--ros` turns on the ROS box and
+plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go to ROS.
 
 | Control | What it does |
 | --- | --- |
@@ -238,13 +242,14 @@ lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml
 | LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |
 | Save model as | Write the model fields to a new file in `config/lidars/` format. The file then appears in the LiDAR list |
 | LiDAR (settings) | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
+| ROS | catkin build only. "Publish on ROS" makes the viewer the node `lidar_sim_viewer` ([topics](ros_interface.md#publishing-from-the-viewer)) |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Goal | Drone mode: when checked, the X, Y, Z sliders and the yaw dial move the drone target live, instead of the waypoints ([live goal](motion_models.md#live-goal)) |
 | Waypoints | Drone mission. Times must increase |
 | Apply | Rebuild the scanner and the motion model from the form. The file is not written |
 | Save | Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
-| Play / Pause / Reset | Integrate the circle or the drone. Reset returns to `t = 0` |
-| Speed | 0.5x to 20x. The drone mission is about 100 s at 1x |
+| Play / Pause / Reset | Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0` |
+| Speed | 0.5x to 20x. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
 | Decay | How long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
 | Point size | Slider beside Decay |
 | World, Points, Sensor, Path, Wire | Toggle the mesh, the cloud, the sensor axes, the trajectory and a wireframe |

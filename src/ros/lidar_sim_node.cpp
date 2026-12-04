@@ -233,17 +233,8 @@ void LidarSimNode::run() {
     // stamp. With skew on, the point is in the sensor frame at stamp + time. With disable_skew,
     // every point has time 0 and is in the frame of this TF.
     const TimedPose& reference = poses.front();
-    if (params_.tf_inverse) {
-      // lidar -> world, so the SLAM's map -> lidar stays the only parent of the lidar frame.
-      const Eigen::Quaterniond rotation = reference.orientation.normalized().inverse();
-      tf_broadcaster_.sendTransform(
-          toTransformMsg(-(rotation * reference.position), rotation, params_.lidar_frame,
-                         params_.world_frame, scan_start));
-    } else {
-      tf_broadcaster_.sendTransform(toTransformMsg(reference.position, reference.orientation,
-                                                   params_.world_frame, params_.tf_child_frame,
-                                                   scan_start));
-    }
+    tf_broadcaster_.sendTransform(
+        toGroundTruthTransform(reference.position, reference.orientation, params_, scan_start));
     toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_);
     cloud_pub_.publish(cloud_);
 

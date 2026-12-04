@@ -14,7 +14,9 @@ The package is split in two libraries, the ROS nodes, and a desktop viewer that 
   object and call `run()`. `investigate` is a small standalone tool that prints cloud contents.
 - **`lidar_sim_viewer`** (`src/viewer/`): a Qt window. It loads the same YAML files, steps the
   same simulators and draws the world and the point cloud with OpenGL. It needs Qt 5 or Qt 6,
-  not ROS.
+  not ROS. A catkin build also links `lidar_sim_ros`. The simulation thread then hands each motion
+  step and scan to a `SimulationSink` (`simulation_sink.h`), and `RosBridge` publishes them, so
+  the viewer is the ROS node and the drawn cloud is the published one.
 
 ```mermaid
 flowchart BT
@@ -31,6 +33,7 @@ flowchart BT
   nodes --> ros
   viewer --> core
   viewer --> qt
+  viewer -. "catkin build" .-> ros
 ```
 
 ## Directory layout

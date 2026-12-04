@@ -7,9 +7,11 @@
 #include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDial>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -19,6 +21,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
@@ -29,6 +32,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QThread>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -40,6 +44,9 @@
 #include "lidar_sim/world_file.h"
 #include "scene_mesh.h"
 #include "scene_view.h"
+#ifdef LIDAR_SIM_VIEWER_ROS
+#include "ros_bridge.h"
+#endif
 
 namespace lidar_sim {
 namespace {
@@ -99,6 +106,11 @@ MainWindow::~MainWindow() {
     timer_->stop();
   }
   session_.stop();
+  session_.setSink(nullptr);
+  ros_bridge_.reset();
+#ifdef LIDAR_SIM_VIEWER_ROS
+  RosBridge::shutdown();
+#endif
 }
 
 void MainWindow::buildUi() {
@@ -274,6 +286,9 @@ void MainWindow::buildUi() {
   addVector(lidar_form, "Initial rpy", lidar_roll_, lidar_pitch_, lidar_yaw_, -360.0, 360.0,
             " deg");
   panel_layout->addWidget(lidar_box);
+  if (rosAvailable()) {
+    panel_layout->addWidget(buildRosBox(panel));
+  }
 
   motion_mode_ = new QComboBox(panel);
   motion_mode_->addItem("Static pose", static_cast<int>(MotionMode::Static));
@@ -287,8 +302,8 @@ void MainWindow::buildUi() {
 
   auto* stack = new QStackedWidget(panel);
   auto* static_page = new QLabel(
-      "The sensor stays at the LiDAR initial pose above. Circle and Drone use their own initial "
-      "pose and move the sensor when you press Play.",
+      "The sensor stays at the LiDAR initial pose above; Play repeats the scan. Circle and Drone "
+      "use their own initial pose and move the sensor when you press Play.",
       stack);
   static_page->setWordWrap(true);
   static_page->setAlignment(Qt::AlignTop);
@@ -584,6 +599,11 @@ void MainWindow::setGoalEnabled(bool enabled) {
     position = snap.target.position;
     yaw_deg = snap.target.yaw * 180.0 / M_PI;
   }
+  showGoal(position, yaw_deg);
+  sendGoal();
+}
+
+void MainWindow::showGoal(const Eigen::Vector3d& position, double yaw_deg) {
   for (int i = 0; i < 3; ++i) {
     QSignalBlocker blocker(goal_position_[i]);
     goal_position_[i]->setValue(position[i]);
@@ -593,10 +613,16 @@ void MainWindow::setGoalEnabled(bool enabled) {
     goal_yaw_->setValue(std::remainder(yaw_deg, 360.0));
   }
   setGoalRanges();
+  QSignalBlocker blocker(goal_dial_);
+  goal_dial_->setValue(dialFromYaw(goal_yaw_->value()));
+}
+
+void MainWindow::takeGoal(const Waypoint& goal) {
   {
-    QSignalBlocker blocker(goal_dial_);
-    goal_dial_->setValue(dialFromYaw(goal_yaw_->value()));
+    QSignalBlocker blocker(goal_enabled_);
+    goal_enabled_->setChecked(true);
   }
+  showGoal(goal.position, goal.yaw * 180.0 / M_PI);
   sendGoal();
 }
 
@@ -609,6 +635,106 @@ void MainWindow::sendGoal() {
                                   goal_position_[2]->value());
   goal.yaw = goal_yaw_->value() * M_PI / 180.0;
   session_.setDroneGoal(goal);
+}
+
+QGroupBox* MainWindow::buildRosBox(QWidget* parent) {
+  auto* box = new QGroupBox("ROS", parent);
+  auto* layout = new QVBoxLayout(box);
+  ros_publish_ = new QCheckBox("Publish on ROS as the node lidar_sim_viewer", box);
+  ros_publish_->setToolTip(
+      "Publishes this simulation with the topics and TF of sim_lidar and of sim_motion or "
+      "sim_drone, and follows drone_goal. RViz and the launch file are not needed.");
+  ros_status_ = new QLabel(box);
+  ros_status_->setWordWrap(true);
+  layout->addWidget(ros_publish_);
+  layout->addWidget(ros_status_);
+  QObject::connect(ros_publish_, &QCheckBox::toggled, this,
+                   [this](bool on) { setRosPublishing(on); });
+  setRosPublishing(false);
+  return box;
+}
+
+bool MainWindow::setRosPublishing(bool enabled) {
+#ifdef LIDAR_SIM_VIEWER_ROS
+  if (!enabled) {
+    session_.setSink(nullptr);
+    ros_bridge_.reset();
+    speed_->setEnabled(true);
+    ros_status_->setText("Off. The simulation stays in this window.");
+    return true;
+  }
+  std::string error;
+  bool connected = RosBridge::connect(error);
+  if (!connected && !RosBridge::masterAnswers()) {
+    const auto answer = QMessageBox::question(
+        this, "lidar_sim",
+        QString::fromStdString(error) + "\nStart roscore? It keeps running after this window.");
+    if (answer == QMessageBox::Yes && QProcess::startDetached("roscore", {})) {
+      ros_status_->setText("Starting roscore...");
+      QElapsedTimer waited;
+      waited.start();
+      while (!RosBridge::masterAnswers() && waited.elapsed() < 15000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+        QThread::msleep(200);
+      }
+      connected = RosBridge::connect(error);
+    }
+  }
+  if (!connected) {
+    qWarning("%s", error.c_str());
+    QMessageBox::warning(this, "lidar_sim", QString::fromStdString(error));
+    QSignalBlocker blocker(ros_publish_);
+    ros_publish_->setChecked(false);
+    ros_status_->setText("Off. " + QString::fromStdString(error));
+    return false;
+  }
+  ros_bridge_ = std::make_shared<RosBridge>([this](const Waypoint& goal) {
+    QMetaObject::invokeMethod(this, [this, goal] { takeGoal(goal); }, Qt::QueuedConnection);
+  });
+  session_.setSink(ros_bridge_);
+  {
+    QSignalBlocker blocker(speed_);
+    speed_->setCurrentIndex(speed_->findData(1.0));
+  }
+  session_.setSpeed(1.0);
+  speed_->setEnabled(false);
+  ros_status_->setText(
+      QString("Publishing on %1 while playing, in real time (1x). Pause stops publishing.")
+          .arg(QString::fromStdString(RosBridge::masterUri())));
+  return true;
+#else
+  (void)enabled;
+  return false;
+#endif
+}
+
+bool MainWindow::rosAvailable() {
+#ifdef LIDAR_SIM_VIEWER_ROS
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool MainWindow::startRos() {
+  if (ros_publish_ == nullptr) {
+    return false;
+  }
+  ros_publish_->setChecked(true);
+  if (!ros_publish_->isChecked()) {
+    return false;
+  }
+  play();
+  return true;
+}
+
+void MainWindow::setMotionMode(MotionMode mode) {
+  motion_mode_->setCurrentIndex(motion_mode_->findData(static_cast<int>(mode)));
+  try {
+    applyWithWorld(world_);
+  } catch (const std::exception& error) {
+    showError(this, error);
+  }
 }
 
 void MainWindow::markDirty() {
@@ -1053,11 +1179,6 @@ void MainWindow::play() {
     statusBar()->showMessage("Load a world file and a parameter file first.");
     return;
   }
-  if (running_mode_ == MotionMode::Static) {
-    statusBar()->showMessage(
-        "Static pose does not move. Choose Circle or Drone, then Apply or Play.");
-    return;
-  }
   session_.setPlaying(true);
 }
 
@@ -1136,6 +1257,22 @@ void MainWindow::onTick() {
                      .arg(static_cast<qulonglong>(object_count_));
   if (snap.scan_ms > period_ms && snap.valid_points > 0) {
     text += " | compute exceeds the scan period";
+  }
+#ifdef LIDAR_SIM_VIEWER_ROS
+  if (ros_bridge_ && !RosBridge::ok()) {
+    {
+      QSignalBlocker blocker(ros_publish_);
+      ros_publish_->setChecked(false);
+    }
+    setRosPublishing(false);
+    ros_publish_->setEnabled(false);
+    ros_status_->setText(
+        "ROS shut this node down (another lidar_sim_viewer, or rosnode kill). Restart the viewer "
+        "to publish again.");
+  }
+#endif
+  if (ros_bridge_) {
+    text += " | ROS";
   }
   play_button_->setEnabled(!session_.playing());
   pause_button_->setEnabled(session_.playing());

@@ -8,6 +8,9 @@
 namespace lidar_sim {
 namespace {
 
+/// Step rate of the static pose, which only matters for the poses streamed to a sink [Hz].
+constexpr double kStaticRate = 100.0;
+
 void pushVertex(std::vector<float>& dst, const Eigen::Vector3d& point, float r, float g,
                 float b) {
   dst.push_back(static_cast<float>(point.x()));
@@ -114,6 +117,7 @@ void SimulationSession::start(const SimulationConfig& config, const LidarModel& 
   stop_ = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
+    sink_started_ = false;
     published_.scanning = false;
     published_.error.clear();
     published_.sim_time = 0.0;
@@ -152,6 +156,48 @@ void SimulationSession::clearDroneGoal() {
   std::lock_guard<std::mutex> lock(mutex_);
   goal_enabled_ = false;
   ++goal_revision_;
+}
+
+void SimulationSession::setSink(std::shared_ptr<SimulationSink> sink) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  sink_ = std::move(sink);
+  sink_started_ = false;
+}
+
+std::shared_ptr<SimulationSink> SimulationSession::activeSink() {
+  std::shared_ptr<SimulationSink> sink;
+  bool attached = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    sink = sink_;
+    attached = sink && !sink_started_;
+    sink_started_ = true;
+  }
+  if (attached) {
+    sink->onStart(config_, mode_);
+  }
+  return sink;
+}
+
+MotionSample SimulationSession::motionSample() const {
+  MotionSample sample;
+  sample.time = sim_time_;
+  sample.position = sensorPosition();
+  if (mode_ == MotionMode::Circle) {
+    sample.imu = motion_->imu();
+  } else if (mode_ == MotionMode::Drone) {
+    sample.imu = drone_->imu();
+    sample.has_drone = true;
+    sample.drone_position = drone_->state().position;
+    sample.drone_orientation = drone_->state().orientation;
+    sample.target = drone_->target();
+  } else {
+    sample.imu.orientation = config_.lidar.initialOrientation().normalized();
+    sample.imu.angular_velocity.setZero();
+    sample.imu.linear_acceleration =
+        sample.imu.orientation.conjugate() * Eigen::Vector3d(0.0, 0.0, config_.motion.gravity);
+  }
+  return sample;
 }
 
 bool SimulationSession::applyDroneGoal(bool force) {
@@ -223,6 +269,7 @@ void SimulationSession::threadMain() {
   using Clock = std::chrono::steady_clock;
   double next_scan = 1.0 / std::max(scanner_->config().scan_rate, 1e-6);
   auto wall_anchor = Clock::now();
+  auto lines_published = wall_anchor;
   double sim_anchor = 0.0;
 
   while (!stop_) {
@@ -248,16 +295,22 @@ void SimulationSession::threadMain() {
       }
     }
 
-    if (!playing_ || mode_ == MotionMode::Static) {
+    if (!playing_) {
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       wall_anchor = Clock::now();
       sim_anchor = sim_time_;
       continue;
     }
 
-    const double speed = std::max(0.05, speed_.load());
-    const double rate = mode_ == MotionMode::Circle ? config_.motion.update_rate
-                                                    : config_.drone.update_rate;
+    const std::shared_ptr<SimulationSink> sink = activeSink();
+    // A sink gets wall-clock timing: 1x, and each motion step sent when it is due.
+    const double speed = sink ? 1.0 : std::max(0.05, speed_.load());
+    double rate = kStaticRate;
+    if (mode_ == MotionMode::Circle) {
+      rate = config_.motion.update_rate;
+    } else if (mode_ == MotionMode::Drone) {
+      rate = config_.drone.update_rate;
+    }
     if (!(rate > 0.0)) {
       setError("update_rate must be positive");
       playing_ = false;
@@ -265,7 +318,7 @@ void SimulationSession::threadMain() {
     }
     const double dt = 1.0 / rate;
     const double scan_period = 1.0 / std::max(scanner_->config().scan_rate, 1e-6);
-    const double budget = std::min(scan_period, 0.04 * speed);
+    const double budget = sink ? dt : std::min(scan_period, 0.04 * speed);
 
     try {
       double advanced = 0.0;
@@ -275,10 +328,20 @@ void SimulationSession::threadMain() {
         advanced += step;
         stepMotion(step);
         recordScanPose();
+        if (sink) {
+          sink->onMotion(motionSample());
+        }
       }
-      publishLines();
+      // A sink makes one motion step per pass; the overlay does not need that rate.
+      if (!sink || Clock::now() - lines_published > std::chrono::milliseconds(30)) {
+        publishLines();
+        lines_published = Clock::now();
+      }
       if (sim_time_ + 1e-9 >= next_scan) {
-        scan();
+        const TimedPose reference = scan();
+        if (sink) {
+          sink->onScan(window_start_, reference, returns_);
+        }
         beginScanWindow();
         next_scan += scan_period;
       }
@@ -453,7 +516,7 @@ void SimulationSession::refreshCloudIfDecayChanged() {
   ++published_.point_revision;
 }
 
-void SimulationSession::scan() {
+TimedPose SimulationSession::scan() {
   const auto started = std::chrono::steady_clock::now();
   const Eigen::Vector3d position = sensorPosition();
   const Eigen::Quaterniond orientation = sensorOrientation().normalized();
@@ -480,21 +543,27 @@ void SimulationSession::scan() {
   std::vector<float> sensor_lines = makeSensorLines(position, orientation);
   std::vector<float> path_lines = makePathLines(position);
 
-  std::lock_guard<std::mutex> lock(mutex_);
-  published_.points.swap(points);
-  published_.sensor_lines.swap(sensor_lines);
-  published_.path_lines.swap(path_lines);
-  published_.sim_time = sim_time_;
-  published_.scan_ms = scan_ms;
-  published_.valid_points = count;
-  published_.scanning = false;
-  published_.error.clear();
-  published_.has_target = drone_ != nullptr;
-  if (drone_) {
-    published_.target = drone_->target();
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    published_.points.swap(points);
+    published_.sensor_lines.swap(sensor_lines);
+    published_.path_lines.swap(path_lines);
+    published_.sim_time = sim_time_;
+    published_.scan_ms = scan_ms;
+    published_.valid_points = count;
+    published_.scanning = false;
+    published_.error.clear();
+    published_.has_target = drone_ != nullptr;
+    if (drone_) {
+      published_.target = drone_->target();
+    }
+    ++published_.point_revision;
+    ++published_.line_revision;
   }
-  ++published_.point_revision;
-  ++published_.line_revision;
+  TimedPose reference;
+  reference.position = cloud_position;
+  reference.orientation = cloud_orientation;
+  return reference;
 }
 
 void SimulationSession::publishLines() {

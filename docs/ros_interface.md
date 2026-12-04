@@ -81,6 +81,28 @@ flowchart LR
     since the lookup runs back along that chain.
 - No TF is published for the `drone` frame. Publish one from `drone_odom_gt` if you need it.
 
+## Publishing from the viewer
+
+The viewer of a catkin build can stand in for `sim_lidar` plus `sim_motion` or `sim_drone`. Check
+"Publish on ROS" in its ROS box, or start it with `--ros`. It becomes the node `lidar_sim_viewer`
+and publishes the simulation it draws. It does not read its own topics back.
+
+| Viewer motion | Stands in for | Published |
+| --- | --- | --- |
+| Static | `sim_lidar` with a fixed pose | `velodyne_points`, `/tf`, `lidar_odom_gt`, `imu/data`, `marker_lidar` (100 Hz) |
+| Circle | `sim_lidar` + `sim_motion` | The same, at the `sim_motion` `update_rate` |
+| Drone | `sim_lidar` + `sim_drone` | The same, plus `drone_odom_gt` and `marker_setpoint`. Subscribes to `drone_goal` |
+
+- Frames, `point_time`, `tf_child_frame` and `tf_inverse` come from the parameter file, as for
+  the nodes.
+- The simulation runs in real time while publishing: the speed is locked to 1x. Stamps are wall
+  clock, and Pause stops the messages; after a pause or Reset, the stamps continue from "now".
+- A pose on `drone_goal` checks the viewer's Goal box and moves its sliders. There is no interactive
+  marker, so RViz has no "Drone goal" handle here.
+- If no master answers, the viewer offers to start `roscore`. If another node is already called
+  `lidar_sim_viewer`, it refuses; start it with `__name:=<other name>`.
+- Do not run it together with `example.launch`: both publish the same topics.
+
 ## Driving the LiDAR from another source
 
 `sim_lidar` only needs poses on `lidar_odom_gt`, so the motion nodes can be replaced by anything
