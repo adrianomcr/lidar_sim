@@ -15,7 +15,7 @@ Simulates the LiDAR against the world file.
 | --- | --- | --- | --- |
 | Subscribes | `lidar_odom_gt` | `nav_msgs/Odometry` | Sensor pose in `world_frame`. Poses are buffered over the revolution and interpolated per column. Twist is ignored. |
 | Publishes | `velodyne_points` | `sensor_msgs/PointCloud2` | One cloud per revolution at `scan_rate`, in `lidar_frame`. The timestamp field follows `point_time` ([format](lidar_model.md#point-cloud-format)) |
-| Publishes | `/tf` | `world_frame -> tf_child_frame` | Ground-truth pose of the scan. `tf_child_frame` defaults to `lidar_frame`. With `tf_inverse`, this is `lidar_frame -> world_frame` and the pose is inverted |
+| Publishes | `/tf` | `lidar_frame -> world_frame` | Ground-truth pose of the scan, inverted, because `tf_inverse` defaults to true. Set it to false to publish `world_frame -> tf_child_frame` instead (`tf_child_frame` defaults to `lidar_frame`) |
 
 Until the first odometry message arrives the sensor stays at `initial_position` /
 `initial_rpy_deg`.
@@ -60,7 +60,7 @@ every cloud with all their fields.
 
 ```mermaid
 flowchart LR
-  world -- "TF from sim_lidar, at scan_rate" --> tf_child["tf_child_frame"]
+  lidar -- "TF from sim_lidar, at scan_rate" --> world
   world -. "drone_odom_gt only, no TF" .-> drone
 ```
 
@@ -68,17 +68,14 @@ flowchart LR
   rate. Its pose is the sensor at the start of the revolution and its stamp is that start time,
   matching the cloud stamp. A point with `time` $\tau$ was measured at `stamp + τ`, in the
   sensor frame at that instant, so the whole cloud placed by this one transform still carries
-  the motion skew. The child frame is `tf_child_frame`.
-- By default that child is `lidar`, the same frame as the cloud, so RViz can place
-  `velodyne_points` in `world`.
-- A SLAM that publishes `map -> lidar` cannot share that child: a frame has one parent. Two ways
-  around it, and the cloud stays in `lidar` either way:
-  - `tf_child_frame: lidar_gt` publishes `world -> lidar_gt`. The trees stay separate. With the
-    SLAM map frame named `world`, RViz shows `lidar_gt` at the true pose and `lidar` at the
-    estimated one.
-  - `tf_inverse: true` publishes `lidar -> world` with the inverse pose. The SLAM keeps `lidar`,
-    and the tree is `map -> lidar -> world`. RViz with Fixed Frame `world` still places the cloud,
-    since the lookup runs back along that chain.
+  the motion skew.
+- By default `tf_inverse` is true, so the transform is `lidar -> world` with the inverse pose.
+  A SLAM that publishes `map -> lidar` keeps `lidar`, and the tree is `map -> lidar -> world`.
+  RViz with Fixed Frame `world` still places the cloud, since the lookup runs back along that chain.
+- Set `tf_inverse: false` to publish `world -> tf_child_frame` instead. That child is `lidar`
+  unless you rename it. A SLAM that also parents `lidar` then conflicts with it; set
+  `tf_child_frame: lidar_gt` so the trees stay separate. With the SLAM map frame named `world`,
+  RViz shows `lidar_gt` at the true pose and `lidar` at the estimated one.
 - No TF is published for the `drone` frame. Publish one from `drone_odom_gt` if you need it.
 
 ## Publishing from the viewer

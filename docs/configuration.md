@@ -154,8 +154,8 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | `world_file` | string | set by the launch file | Path of the world file |
 | `world_frame` | string | `world` | Parent frame of the published TF. With `tf_inverse`, it is the child instead |
 | `lidar_frame` | string | `lidar` | Frame of the point cloud |
-| `tf_child_frame` | string | `lidar` | Child of the ground-truth TF. Use another name, such as `lidar_gt`, when a SLAM also parents `lidar`. Unused when `tf_inverse` is set |
-| `tf_inverse` | bool | false | Publish `lidar_frame` -> `world_frame` with the inverse pose, so a SLAM can parent `lidar_frame` ([frames](ros_interface.md#frames-and-tf)) |
+| `tf_child_frame` | string | `lidar` | Child of the ground-truth TF when `tf_inverse` is false. Use another name, such as `lidar_gt`, when a SLAM also parents `lidar`. Unused when `tf_inverse` is set |
+| `tf_inverse` | bool | true | Publish `lidar_frame` -> `world_frame` with the inverse pose, so a SLAM can parent `lidar_frame`. Set it to false to publish `world_frame` -> `tf_child_frame` ([frames](ros_interface.md#frames-and-tf)) |
 | `point_time` | string | `sim` | Timestamp field. `sim`: `time` float64 seconds. `velodyne`: `time` float32 seconds. `ouster`: `t` uint32 nanoseconds |
 | `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution and set every point `time` to 0. The scan is still computed after the period ends |
 | `intensity` | double | 60.0 | Intensity of every return |

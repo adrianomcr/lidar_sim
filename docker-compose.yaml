@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: lidar_sim_container
+    container_name: lidar_sim
     network_mode: "host"               # Use host network for ROS
     environment:
       - DISPLAY=$DISPLAY                                      # Pass the display environment variable to allow GUI applications to connect to the X server
