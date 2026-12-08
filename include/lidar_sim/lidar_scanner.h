@@ -60,6 +60,12 @@ struct LidarReturn {
   double time = 0.0;       ///< Firing time of this beam, from the start of the revolution [s].
 };
 
+/// Sensor pose used to cast one azimuth column. `rotation` takes sensor coordinates to the world.
+struct FiringColumn {
+  Eigen::Vector3d origin = Eigen::Vector3d::Zero();
+  Eigen::Matrix3d rotation = Eigen::Matrix3d::Identity();
+};
+
 /// Simulates full LiDAR revolutions by casting one ray per beam and firing against a World.
 ///
 /// By default the beams sweep clockwise when seen from above, a negative rotation about +z.
@@ -98,21 +104,26 @@ class LidarScanner {
 
   const LidarConfig& config() const { return config_; }
 
- private:
-  /// Sensor pose used to cast one azimuth column.
-  struct ColumnFrame {
-    Eigen::Vector3d world_origin = Eigen::Vector3d::Zero();
-    Eigen::Matrix3d world_rotation = Eigen::Matrix3d::Identity();  ///< Firing sensor to world.
-  };
+  /// Unit beam directions in the sensor frame, azimuth step first and ring second.
+  const std::vector<Eigen::Vector3d>& beamDirections() const { return beam_directions_; }
 
+  /// Pose of each azimuth column. One sample, or `disable_skew`, repeats the pose at time 0.
+  /// @throws std::invalid_argument if `poses` is empty or not ordered by time.
+  void firingColumns(const std::vector<TimedPose>& poses, std::vector<FiringColumn>& columns) const;
+
+  /// Fills one return per beam from a geometric range. A range outside
+  /// `(min_range, max_range)`, including a miss, is invalid. Range noise is applied here.
+  void writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns);
+
+ private:
   void permuteRangeNoise();
 
   /// Casts every beam, column i from `columns[i]`, split across the worker threads.
-  void castColumns(const World& world, const std::vector<ColumnFrame>& columns,
+  void castColumns(const World& world, const std::vector<FiringColumn>& columns,
                    std::vector<LidarReturn>& returns);
 
-  void castRings(const World& world, const std::vector<ColumnFrame>& columns, int first_ring,
-                 int last_ring, std::vector<LidarReturn>& returns) const;
+  void castRings(const World& world, const std::vector<FiringColumn>& columns, int first_ring,
+                 int last_ring, std::vector<double>& ranges) const;
 
   LidarConfig config_;
   /// One Gaussian sample per beam, drawn at construction. Each scan shuffles it.

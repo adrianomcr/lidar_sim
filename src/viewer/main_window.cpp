@@ -196,7 +196,8 @@ void MainWindow::buildUi() {
   panel_layout->setContentsMargins(8, 8, 8, 8);
   auto* intro = new QLabel(
       "Runs without ROS. The LiDAR models of config/lidars and config/params.yaml are the files "
-      "the launch file loads. Large planes are drawn translucent so a closed scene stays visible.",
+      "the launch file loads. A YAML world stays on the CPU; a PLY mesh is ray-cast on the GPU. "
+      "Large planes are drawn translucent so a closed scene stays visible.",
       panel);
   intro->setWordWrap(true);
   panel_layout->addWidget(intro);
@@ -215,6 +216,7 @@ void MainWindow::buildUi() {
     QObject::connect(button, &QPushButton::clicked, this, on_button);
   };
   fileRow("World", world_path_, "Browse", [this] { browseWorld(); });
+  world_path_->setToolTip("YAML world of primitives, or a PLY triangle mesh.");
   {
     auto* row = new QHBoxLayout();
     lidar_model_ = new QComboBox(files);
@@ -234,7 +236,7 @@ void MainWindow::buildUi() {
   auto* reload_world = new QPushButton("World", files);
   auto* reload_lidar = new QPushButton("LiDAR", files);
   auto* reload_params = new QPushButton("Parameters", files);
-  reload_world->setToolTip("Read the world file again");
+  reload_world->setToolTip("Read the YAML world or the PLY mesh again");
   reload_lidar->setToolTip("Read the LiDAR model file again");
   reload_params->setToolTip("Read the parameter file again");
   reload_row->addWidget(new QLabel("Reload", files));
@@ -392,7 +394,7 @@ void MainWindow::buildUi() {
 
   QObject::connect(apply_button_, &QPushButton::clicked, this, [this] {
     try {
-      applyWithWorld(world_);
+      applyScene(world_, mesh_);
     } catch (const std::exception& error) {
       showError(this, error);
     }
@@ -731,7 +733,7 @@ bool MainWindow::startRos() {
 void MainWindow::setMotionMode(MotionMode mode) {
   motion_mode_->setCurrentIndex(motion_mode_->findData(static_cast<int>(mode)));
   try {
-    applyWithWorld(world_);
+    applyScene(world_, mesh_);
   } catch (const std::exception& error) {
     showError(this, error);
   }
@@ -950,21 +952,24 @@ void MainWindow::validate(const SimulationConfig& config, const LidarModel& mode
   check("Drone", [&] { DroneSimulator simulator(config.drone.simulatorConfig()); });
 }
 
-void MainWindow::applyWithWorld(const std::shared_ptr<const World>& world) {
-  if (!world) {
-    throw std::runtime_error("Load a world file first");
+void MainWindow::applyScene(const std::shared_ptr<const World>& world,
+                            const std::shared_ptr<const TriangleMesh>& mesh) {
+  if (!world && !mesh) {
+    throw std::runtime_error("Load a YAML world or a PLY mesh first");
   }
   SimulationConfig config = readForm();
   LidarModel model = readModel();
   validate(config, model);
   const MotionMode mode = currentMode();
   const bool was_playing = session_.playing();
-  session_.start(config, model, mode, world);
+  session_.start(config, model, mode, world, mesh);
   loaded_config_ = std::move(config);
   loaded_model_ = std::move(model);
   world_ = world;
+  mesh_ = mesh;
   running_mode_ = mode;
-  object_count_ = world_->size();
+  object_count_ = mesh ? mesh->triangles.size() : world->size();
+  scene_unit_ = mesh ? "triangles" : "objects";
   dirty_ = false;
   started_ = true;
   last_error_.clear();
@@ -978,6 +983,27 @@ void MainWindow::applyWithWorld(const std::shared_ptr<const World>& world) {
   }
 }
 
+void MainWindow::openScene(const QString& path) {
+  std::shared_ptr<const World> world;
+  std::shared_ptr<const TriangleMesh> mesh;
+  SceneMesh draw;
+  if (isTriangleMeshPath(path.toStdString())) {
+    mesh = std::make_shared<const TriangleMesh>(loadTriangleMesh(path.toStdString()));
+    draw = buildSceneMesh(*mesh);
+  } else {
+    const std::vector<PrimitiveSpec> objects = loadWorldSpec(path.toStdString());
+    world = std::make_shared<const World>(buildWorld(objects));
+    draw = buildSceneMesh(objects);
+  }
+  applyScene(world, mesh);
+  bounds_min_ = draw.bounds_min;
+  bounds_max_ = draw.bounds_max;
+  setGoalRanges();
+  view_->setScene(std::move(draw));
+  frameView();
+  setWindowTitle(QString("lidar_sim — %1").arg(QFileInfo(path).fileName()));
+}
+
 void MainWindow::loadFiles(const QString& world_path, const QString& lidar_path,
                            const QString& params_path) {
   world_path_->setText(world_path);
@@ -986,20 +1012,11 @@ void MainWindow::loadFiles(const QString& world_path, const QString& lidar_path,
   try {
     LidarModel model = loadLidarModel(lidar_path.toStdString());
     SimulationConfig config = loadSimulationConfig(params_path.toStdString());
-    const std::vector<PrimitiveSpec> objects = loadWorldSpec(world_path.toStdString());
-    auto world = std::make_shared<const World>(buildWorld(objects));
-    SceneMesh mesh = buildSceneMesh(objects);
     fillModel(model);
     loaded_model_ = std::move(model);
     fillForm(config);
     loaded_config_ = std::move(config);
-    bounds_min_ = mesh.bounds_min;
-    bounds_max_ = mesh.bounds_max;
-    setGoalRanges();
-    view_->setScene(std::move(mesh));
-    applyWithWorld(world);
-    frameView();
-    setWindowTitle(QString("lidar_sim — %1").arg(QFileInfo(world_path).fileName()));
+    openScene(world_path);
   } catch (const std::exception& error) {
     QMessageBox::critical(this, "lidar_sim", QString::fromStdString(error.what()));
   }
@@ -1007,17 +1024,7 @@ void MainWindow::loadFiles(const QString& world_path, const QString& lidar_path,
 
 void MainWindow::reloadWorld() {
   try {
-    const QString path = world_path_->text();
-    const std::vector<PrimitiveSpec> objects = loadWorldSpec(path.toStdString());
-    auto world = std::make_shared<const World>(buildWorld(objects));
-    SceneMesh mesh = buildSceneMesh(objects);
-    applyWithWorld(world);
-    bounds_min_ = mesh.bounds_min;
-    bounds_max_ = mesh.bounds_max;
-    setGoalRanges();
-    view_->setScene(std::move(mesh));
-    frameView();
-    setWindowTitle(QString("lidar_sim — %1").arg(QFileInfo(path).fileName()));
+    openScene(world_path_->text());
   } catch (const std::exception& error) {
     showError(this, error);
   }
@@ -1063,8 +1070,8 @@ void MainWindow::loadLidar() {
     LidarModel model = loadLidarModel(lidarPath().toStdString());
     fillModel(model);
     loaded_model_ = std::move(model);
-    if (world_) {
-      applyWithWorld(world_);
+    if (world_ || mesh_) {
+      applyScene(world_, mesh_);
     }
     statusBar()->showMessage("Loaded " + lidarPath());
   } catch (const std::exception& error) {
@@ -1114,8 +1121,8 @@ void MainWindow::loadParams() {
     SimulationConfig config = loadSimulationConfig(params_path_->text().toStdString());
     fillForm(config);
     loaded_config_ = config;
-    if (world_) {
-      applyWithWorld(world_);
+    if (world_ || mesh_) {
+      applyScene(world_, mesh_);
     }
     statusBar()->showMessage("Loaded " + params_path_->text());
   } catch (const std::exception& error) {
@@ -1137,8 +1144,8 @@ void MainWindow::saveParams() {
     validate(config, readModel());
     saveSimulationConfig(params_path_->text().toStdString(), config);
     loaded_config_ = config;
-    if (world_) {
-      applyWithWorld(world_);
+    if (world_ || mesh_) {
+      applyScene(world_, mesh_);
     }
     statusBar()->showMessage("Saved " + params_path_->text());
   } catch (const std::exception& error) {
@@ -1147,8 +1154,9 @@ void MainWindow::saveParams() {
 }
 
 void MainWindow::browseWorld() {
-  const QString path = QFileDialog::getOpenFileName(this, "World file", world_path_->text(),
-                                                   "YAML (*.yaml *.yml)");
+  const QString path = QFileDialog::getOpenFileName(
+      this, "Scene", world_path_->text(),
+      "Scenes (*.yaml *.yml *.ply);;YAML world (*.yaml *.yml);;PLY mesh (*.ply)");
   if (path.isEmpty()) {
     return;
   }
@@ -1169,7 +1177,7 @@ void MainWindow::browseParams() {
 void MainWindow::play() {
   try {
     if (dirty_) {
-      applyWithWorld(world_);
+      applyScene(world_, mesh_);
     }
   } catch (const std::exception& error) {
     showError(this, error);
@@ -1247,14 +1255,15 @@ void MainWindow::onTick() {
   }
   const QString state = session_.playing() ? "Playing" : "Paused";
   const double period_ms = 1000.0 / std::max(loaded_model_.scan_rate, 1e-6);
-  QString text = QString("%1 | %2 | t = %3 s | %4 points | compute %5 / %6 ms | %7 objects")
+  QString text = QString("%1 | %2 | t = %3 s | %4 points | compute %5 / %6 ms | %7 %8")
                      .arg(state)
                      .arg(mode)
                      .arg(snap.sim_time, 0, 'f', 2)
                      .arg(snap.valid_points)
                      .arg(snap.scan_ms, 0, 'f', 0)
                      .arg(period_ms, 0, 'f', 0)
-                     .arg(static_cast<qulonglong>(object_count_));
+                     .arg(static_cast<qulonglong>(object_count_))
+                     .arg(scene_unit_);
   if (snap.scan_ms > period_ms && snap.valid_points > 0) {
     text += " | compute exceeds the scan period";
   }
@@ -1273,6 +1282,9 @@ void MainWindow::onTick() {
 #endif
   if (ros_bridge_) {
     text += " | ROS";
+  }
+  if (mesh_) {
+    text += " | GPU";
   }
   play_button_->setEnabled(!session_.playing());
   pause_button_->setEnabled(session_.playing());

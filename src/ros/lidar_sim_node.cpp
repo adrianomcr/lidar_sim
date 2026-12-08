@@ -5,6 +5,7 @@
 
 #include "lidar_sim/ros/conversions.h"
 #include "lidar_sim/ros/params.h"
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/world_file.h"
 
 namespace lidar_sim {
@@ -79,7 +80,6 @@ LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
       lidar_file_(getRequiredParam<std::string>(pnh, "lidar_file")),
       model_(loadLidarModel(lidar_file_)),
       world_file_(getRequiredParam<std::string>(pnh, "world_file")),
-      world_(loadWorldFile(world_file_)),
       scanner_(params_.scannerConfig(model_)),
       point_time_(pointTimeFormatFromName(params_.point_time)),
       position_(params_.initial_position),
@@ -89,7 +89,19 @@ LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
            model_.name.empty() ? "(unnamed)" : model_.name.c_str(), lidar_file_.c_str(),
            scanner.num_rings, scanner.num_azimuth_steps, scanner.scan_rate, scanner.min_range,
            scanner.max_range);
-  ROS_INFO("Loaded %zu objects from %s", world_.size(), world_file_.c_str());
+  if (isTriangleMeshPath(world_file_)) {
+    mesh_ = std::make_shared<const TriangleMesh>(loadTriangleMesh(world_file_));
+    std::string reason;
+    if (!GpuMeshScanner::available(&reason)) {
+      throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason +
+                               ". Use a YAML world instead.");
+    }
+    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_);
+    ROS_INFO("Loaded %zu triangles from %s (GPU)", mesh_->triangles.size(), world_file_.c_str());
+  } else {
+    world_ = loadWorldFile(world_file_);
+    ROS_INFO("Loaded %zu objects from %s", world_.size(), world_file_.c_str());
+  }
   if (params_.tf_inverse) {
     ROS_INFO(
         "Point cloud frame is %s; ground-truth TF is %s -> %s, the inverse pose, so a SLAM can "
@@ -227,7 +239,11 @@ void LidarSimNode::run() {
     const ros::WallTime compute_started_wall = ros::WallTime::now();
     const double started_late = (compute_started_ros - scan_end).toSec();
     const std::vector<TimedPose> poses = posesForScan(scan_start, scan_period);
-    scanner_.scan(world_, poses, returns_);
+    if (gpu_) {
+      gpu_->scan(scanner_, poses, returns_);
+    } else {
+      scanner_.scan(world_, poses, returns_);
+    }
 
     // The TF is the pose at the start of the revolution. Point `time` is the offset from this
     // stamp. With skew on, the point is in the sensor frame at stamp + time. With disable_skew,

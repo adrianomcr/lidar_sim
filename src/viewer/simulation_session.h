@@ -12,8 +12,10 @@
 
 #include <Eigen/Geometry>
 
+#include "lidar_sim/gpu_mesh_scanner.h"
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/motion/circular_trajectory.h"
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
 #include "lidar_sim/sim_config.h"
@@ -51,9 +53,11 @@ class SimulationSession {
 
   /// Builds the scanner and the motion model, then computes a scan at t = 0.
   /// The previous run is stopped only after construction succeeds.
+  /// A PLY `mesh` is ray-cast on the GPU. A YAML `world` stays on the CPU. Exactly one is set.
   /// @throws std::invalid_argument when the configuration is inconsistent.
+  /// @throws std::runtime_error when a mesh was given and no GPU can cast it.
   void start(const SimulationConfig& config, const LidarModel& model, MotionMode mode,
-             std::shared_ptr<const World> world);
+             std::shared_ptr<const World> world, std::shared_ptr<const TriangleMesh> mesh);
 
   void stop();
   void setPlaying(bool playing);
@@ -87,6 +91,8 @@ class SimulationSession {
   MotionSample motionSample() const;
   /// Casts the revolution and returns the pose the cloud is expressed in.
   TimedPose scan();
+  /// Uploads the mesh on the simulation thread the first time a PLY scene is scanned.
+  void ensureGpu();
   void publishLines();
   void setError(const std::string& message);
   void storeScan(const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation);
@@ -105,6 +111,8 @@ class SimulationSession {
   SimulationConfig config_;
   MotionMode mode_ = MotionMode::Static;
   std::shared_ptr<const World> world_;
+  std::shared_ptr<const TriangleMesh> mesh_;
+  std::unique_ptr<GpuMeshScanner> gpu_;
   std::unique_ptr<LidarScanner> scanner_;
   std::unique_ptr<MotionSimulator> motion_;
   std::unique_ptr<DroneSimulator> drone_;

@@ -5,6 +5,7 @@
 
 #include <Eigen/Core>
 
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/world_file.h"
 
 namespace lidar_sim {
@@ -32,6 +33,9 @@ struct SceneMesh {
 /// to the scene bounds along its axis (constraints still remove the hidden part). The result is a
 /// picture of the surfaces the rays can hit, not an extra solid.
 SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects);
+
+/// Flat-shaded triangles of a PLY mesh, in the same vertex layout as a world mesh.
+SceneMesh buildSceneMesh(const TriangleMesh& mesh);
 
 }  // namespace lidar_sim
 

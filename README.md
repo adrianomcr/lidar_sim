@@ -1,6 +1,6 @@
 # lidar_sim
 
-Simulation of a LiDAR based on geometric primitives. Below an example for a Lidar with 64 rings and 1024 azimuth steps.
+Simulation of a LiDAR against a YAML world of geometric primitives, or a PLY triangle mesh. Below an example for a Lidar with 64 rings and 1024 azimuth steps.
 
 ![image](.images/example.png)
 
@@ -19,7 +19,7 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`; Save model as writes the edited model to a new file. Browse picks another world or model file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`; Save model as writes the edited model to a new file. Browse picks a YAML world or a PLY mesh, and another model file. A YAML world is ray-cast on the CPU. A PLY mesh is ray-cast on the GPU, with the same beams, motion skew, range limits and range noise; that needs a build made with the CUDA toolkit. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
 ./build/lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
@@ -72,7 +72,7 @@ docker compose -f docker-compose.yaml run --rm --name lidar_sim lidar_sim bash
 
 The container is named `lidar_sim`. `./docker.sh -r` does the same, and `./docker.sh -e` opens another shell in it. `docker compose run` without `--name` ignores `container_name` and creates `lidar_sim-lidar_sim-run-<hash>`.
 
-Inside the container, `roslaunch lidar_sim example.launch` starts the simulation.
+Inside the container, `roslaunch lidar_sim example.launch` starts the simulation. The image has no CUDA toolkit, so a PLY mesh has to be scanned from a host build that found `nvcc`. YAML worlds work in the container.
 
 The Dockerfile copies the package and compiles it while the image is built. `docker-compose.yaml` does not mount the source tree, so a container keeps the files from the image. After changing code, configuration, or the Dockerfile, rebuild the image before starting the container again:
 

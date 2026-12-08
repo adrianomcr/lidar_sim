@@ -78,9 +78,17 @@ void heightColor(float z, bool ready, float z_min, float z_max, float fade, floa
 SimulationSession::~SimulationSession() { stop(); }
 
 void SimulationSession::start(const SimulationConfig& config, const LidarModel& model,
-                              MotionMode mode, std::shared_ptr<const World> world) {
-  if (!world) {
-    throw std::invalid_argument("Load a world file first");
+                              MotionMode mode, std::shared_ptr<const World> world,
+                              std::shared_ptr<const TriangleMesh> mesh) {
+  if (static_cast<bool>(world) == static_cast<bool>(mesh)) {
+    throw std::invalid_argument("Load a YAML world or a PLY mesh");
+  }
+  if (mesh) {
+    std::string reason;
+    if (!GpuMeshScanner::available(&reason)) {
+      throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason +
+                               ". Use a YAML world instead.");
+    }
   }
   // Construct before stopping the run that is already on screen. A bad edit then leaves it going.
   auto scanner = std::make_unique<LidarScanner>(config.lidar.scannerConfig(model));
@@ -98,7 +106,11 @@ void SimulationSession::start(const SimulationConfig& config, const LidarModel& 
   stop();
   config_ = config;
   mode_ = mode;
+  if (mesh != mesh_) {
+    gpu_.reset();
+  }
   world_ = std::move(world);
+  mesh_ = std::move(mesh);
   scanner_ = std::move(scanner);
   motion_ = std::move(motion);
   drone_ = std::move(drone);
@@ -516,6 +528,12 @@ void SimulationSession::refreshCloudIfDecayChanged() {
   ++published_.point_revision;
 }
 
+void SimulationSession::ensureGpu() {
+  if (mesh_ && !gpu_) {
+    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_);
+  }
+}
+
 TimedPose SimulationSession::scan() {
   const auto started = std::chrono::steady_clock::now();
   const Eigen::Vector3d position = sensorPosition();
@@ -525,12 +543,21 @@ TimedPose SimulationSession::scan() {
   // beam from that same start pose.
   Eigen::Vector3d cloud_position = position;
   Eigen::Quaterniond cloud_orientation = orientation;
-  if (window_poses_.size() >= 2) {
+  if (mesh_) {
+    ensureGpu();
+    if (window_poses_.size() >= 2) {
+      gpu_->scan(*scanner_, window_poses_, returns_);
+    } else {
+      gpu_->scan(*scanner_, position, orientation, returns_);
+    }
+  } else if (window_poses_.size() >= 2) {
     scanner_->scan(*world_, window_poses_, returns_);
-    cloud_position = window_poses_.front().position;
-    cloud_orientation = window_poses_.front().orientation.normalized();
   } else {
     scanner_->scan(*world_, position, orientation, returns_);
+  }
+  if (window_poses_.size() >= 2) {
+    cloud_position = window_poses_.front().position;
+    cloud_orientation = window_poses_.front().orientation.normalized();
   }
   const double scan_ms =
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();

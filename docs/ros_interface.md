@@ -9,7 +9,9 @@ All topic names are relative, so they resolve in the node's namespace (the globa
 
 ### `sim_lidar`
 
-Simulates the LiDAR against the world file.
+Simulates the LiDAR against the world file. A `world_file` ending in `.ply` is a triangle mesh
+ray-cast on the GPU; the cloud, TF and stamps are unchanged
+([triangle mesh](configuration.md#triangle-mesh)).
 
 | Direction | Topic | Type | Notes |
 | --- | --- | --- | --- |

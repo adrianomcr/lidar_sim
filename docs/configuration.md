@@ -1,10 +1,12 @@
 # Configuration
 
-Three YAML files configure a simulation:
+Three YAML files configure a simulation. A PLY file can stand in for the world file.
 
 - **A world file** describes the scene. It is read by `sim_lidar` (or by
   `lidar_sim::loadWorldFile()` without ROS). The examples are in `config/worlds/`:
   `hangar_airplane.yaml` (the default), `hangar_helicopter.yaml` and `room_primitives.yaml`.
+  A path ending in `.ply` is a triangle mesh instead, ray-cast on the GPU
+  ([Triangle mesh](#triangle-mesh)).
 - **A LiDAR model file** describes the sensor: rate, beams, range and noise. It is read by
   `sim_lidar` (or by `lidar_sim::loadLidarModel()`). One file per real sensor is in
   `config/lidars/`; `ouster_os0_64.yaml` is the default.
@@ -91,6 +93,28 @@ world.add_cylinder(center=[5, 0, 0], angles=[0, 0, 0], radius=0.3,
                    plane_constraints=[constraint([0, 0, -1], [0, 0, 3])],  # z < 3
                    description='Post')
 world.save('my_world.yaml')
+```
+
+## Triangle mesh
+
+A `.ply` file replaces the YAML world. ASCII and binary PLY are both read. Vertices need `x y z`;
+other vertex properties are ignored, and faces with more than three corners are split into
+triangles. A file with no faces, such as a point cloud, is rejected. The mesh is the whole scene:
+primitives from a YAML file are not added to it.
+
+The ray cast runs on the GPU. Beams, per-column poses, motion skew, `disable_skew`, range limits
+and range noise are the same as for a YAML world ([one revolution](lidar_model.md#one-revolution)).
+The device returns a distance per beam; the host turns that into the usual `LidarReturn`. YAML
+worlds stay on the CPU.
+
+The viewer and `sim_lidar` choose from the file extension. Browse in the viewer accepts both, and
+the launch argument `world` can be a PLY path. This needs a binary built with the CUDA toolkit
+(`nvcc` on the PATH at configure time). Without it, opening a PLY reports that the build has no
+CUDA. The Docker image does not install the toolkit, so a PLY scan is a host build.
+
+```bash
+lidar_sim_viewer --world /path/to/scene.ply
+roslaunch lidar_sim example.launch world:=/path/to/scene.ply
 ```
 
 ## LiDAR model files
@@ -236,7 +260,7 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 
 | Control | What it does |
 | --- | --- |
-| World / Params | Paths of the world and parameter files. Browse opens a file dialog |
+| World / Params | Paths of the scene and the parameter file. Browse accepts a YAML world or a PLY mesh |
 | LiDAR | Model files of the folder of the current model (`config/lidars/` by default). Picking one loads it; Browse opens a model from anywhere |
 | Reload World / LiDAR / Parameters | Read the file again, dropping edits made in the form |
 | LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |

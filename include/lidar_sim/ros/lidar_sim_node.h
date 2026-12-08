@@ -2,6 +2,7 @@
 #define LIDAR_SIM_ROS_LIDAR_SIM_NODE_H
 
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,9 +12,11 @@
 #include <sensor_msgs/PointCloud2.h>
 #include <tf2_ros/transform_broadcaster.h>
 
+#include "lidar_sim/gpu_mesh_scanner.h"
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/ros/conversions.h"
 #include "lidar_sim/sim_config.h"
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/world.h"
 
 namespace lidar_sim {
@@ -27,7 +30,8 @@ namespace lidar_sim {
 /// `lidar_frame`. Each point is in the sensor frame at its firing, and the transform is the
 /// pose at the start of that revolution.
 /// Parameters are the `sim_lidar` section of config/params.yaml plus `lidar_file` (a LiDAR model
-/// in config/lidars/) and `world_file`, read from the private namespace.
+/// in config/lidars/) and `world_file`, read from the private namespace. A `.ply` world file is a
+/// triangle mesh ray-cast on the GPU; any other file is a YAML world ray-cast on the CPU.
 class LidarSimNode {
  public:
   /// @throws std::runtime_error on missing parameters or an invalid model or world file.
@@ -54,6 +58,8 @@ class LidarSimNode {
   LidarModel model_;
   std::string world_file_;
   World world_;
+  std::shared_ptr<const TriangleMesh> mesh_;
+  std::unique_ptr<GpuMeshScanner> gpu_;
   LidarScanner scanner_;
   PointTimeFormat point_time_ = PointTimeFormat::Sim;
 

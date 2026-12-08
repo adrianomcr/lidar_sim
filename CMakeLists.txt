@@ -38,6 +38,26 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(YAML_CPP REQUIRED yaml-cpp)
 
+option(LIDAR_SIM_WITH_CUDA "Ray-cast PLY meshes on the GPU" ON)
+set(LIDAR_SIM_HAS_CUDA OFF)
+if(LIDAR_SIM_WITH_CUDA)
+  include(CheckLanguage)
+  check_language(CUDA)
+  if(CMAKE_CUDA_COMPILER)
+    # sm_61 runs on Pascal (Quadro P4000). compute_86 PTX is JIT-compiled onto newer GPUs,
+    # including Ada 8.9, which this check accepts even when nvcc cannot emit that cubin.
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "")
+      set(CMAKE_CUDA_ARCHITECTURES 61-real 86-real 86-virtual)
+    endif()
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    set(LIDAR_SIM_HAS_CUDA ON)
+    message(STATUS "lidar_sim: PLY meshes on CUDA, architectures: ${CMAKE_CUDA_ARCHITECTURES}")
+  else()
+    message(STATUS "lidar_sim: CUDA toolkit not found; PLY meshes are unavailable")
+  endif()
+endif()
+
 if(LIDAR_SIM_WITH_ROS)
   message(STATUS "lidar_sim: building ROS nodes")
   catkin_package(
@@ -60,6 +80,8 @@ set(LIDAR_SIM_CORE_SOURCES
   src/geometry/ellipsoid.cpp
   src/world.cpp
   src/world_file.cpp
+  src/triangle_mesh.cpp
+  src/gpu/gpu_mesh_scanner.cpp
   src/lidar_scanner.cpp
   src/sim_config.cpp
   src/motion/rigid_body.cpp
@@ -70,11 +92,24 @@ set(LIDAR_SIM_CORE_SOURCES
   src/motion/drone_simulator.cpp
 )
 
+if(LIDAR_SIM_HAS_CUDA)
+  list(APPEND LIDAR_SIM_CORE_SOURCES src/gpu/mesh_cast.cu)
+endif()
+
 add_library(lidar_sim_core ${LIDAR_SIM_CORE_SOURCES})
+if(LIDAR_SIM_HAS_CUDA)
+  set_target_properties(lidar_sim_core PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+  target_compile_definitions(lidar_sim_core PUBLIC LIDAR_SIM_HAS_CUDA)
+  target_include_directories(lidar_sim_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu)
+  target_link_libraries(lidar_sim_core PUBLIC CUDA::cudart)
+endif()
 target_include_directories(lidar_sim_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(lidar_sim_core PRIVATE ${YAML_CPP_INCLUDE_DIRS})
 target_link_directories(lidar_sim_core PUBLIC ${YAML_CPP_LIBRARY_DIRS})
 target_link_libraries(lidar_sim_core PUBLIC ${YAML_CPP_LIBRARIES} Threads::Threads)
+
+add_executable(mesh_scan_test src/mesh_scan_test.cpp)
+target_link_libraries(mesh_scan_test PRIVATE lidar_sim_core)
 if(TARGET Eigen3::Eigen)
   target_link_libraries(lidar_sim_core PUBLIC Eigen3::Eigen)
 else()
