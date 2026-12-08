@@ -62,7 +62,7 @@ struct SimulationConfig {
     std::string tf_child_frame = "lidar";
     /// Publish `lidar_frame` -> `world_frame` with the inverse pose, so a SLAM can parent
     /// `lidar_frame`. `tf_child_frame` is then unused.
-    bool tf_inverse = false;
+    bool tf_inverse = true;
     /// Per-point timestamp layout: `sim`, `velodyne`, or `ouster`.
     std::string point_time = "sim";
     bool disable_skew = false;

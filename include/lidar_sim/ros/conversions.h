@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
+#include <geometry_msgs/Pose.h>
 #include <geometry_msgs/TransformStamped.h>
 #include <nav_msgs/Odometry.h>
 #include <sensor_msgs/Imu.h>
@@ -13,6 +14,7 @@
 
 #include "lidar_sim/lidar_scanner.h"
 #include "lidar_sim/motion/rigid_body.h"
+#include "lidar_sim/motion/waypoint_mission.h"
 #include "lidar_sim/sim_config.h"
 
 namespace lidar_sim {
@@ -48,6 +50,20 @@ geometry_msgs::TransformStamped toTransformMsg(const Eigen::Vector3d& position,
                                                const std::string& frame_id,
                                                const std::string& child_frame_id,
                                                const ros::Time& stamp);
+
+/// Ground-truth TF of a scan from the sensor pose in the world: `world_frame` ->
+/// `tf_child_frame`, or `lidar_frame` -> `world_frame` with the inverse pose when `tf_inverse`.
+geometry_msgs::TransformStamped toGroundTruthTransform(const Eigen::Vector3d& position,
+                                                       const Eigen::Quaterniond& orientation,
+                                                       const SimulationConfig::Lidar& params,
+                                                       const ros::Time& stamp);
+
+/// Position and yaw of `waypoint`; its time is dropped.
+geometry_msgs::Pose toPoseMsg(const Waypoint& waypoint);
+
+/// Position and yaw of `pose`. An all-zero orientation, as sent by a message that only sets the
+/// position, is yaw 0.
+Waypoint toWaypoint(const geometry_msgs::Pose& pose);
 
 /// Marker in namespace `name` with the scale and color of `style`.
 visualization_msgs::Marker makeMarker(const MarkerStyle& style, const std::string& name, int type,

@@ -15,7 +15,7 @@ Simulates the LiDAR against the world file.
 | --- | --- | --- | --- |
 | Subscribes | `lidar_odom_gt` | `nav_msgs/Odometry` | Sensor pose in `world_frame`. Poses are buffered over the revolution and interpolated per column. Twist is ignored. |
 | Publishes | `velodyne_points` | `sensor_msgs/PointCloud2` | One cloud per revolution at `scan_rate`, in `lidar_frame`. The timestamp field follows `point_time` ([format](lidar_model.md#point-cloud-format)) |
-| Publishes | `/tf` | `world_frame -> tf_child_frame` | Ground-truth pose of the scan. `tf_child_frame` defaults to `lidar_frame`. With `tf_inverse`, this is `lidar_frame -> world_frame` and the pose is inverted |
+| Publishes | `/tf` | `lidar_frame -> world_frame` | Ground-truth pose of the scan, inverted, because `tf_inverse` defaults to true. Set it to false to publish `world_frame -> tf_child_frame` instead (`tf_child_frame` defaults to `lidar_frame`) |
 
 Until the first odometry message arrives the sensor stays at `initial_position` /
 `initial_rpy_deg`.
@@ -60,7 +60,7 @@ every cloud with all their fields.
 
 ```mermaid
 flowchart LR
-  world -- "TF from sim_lidar, at scan_rate" --> tf_child["tf_child_frame"]
+  lidar -- "TF from sim_lidar, at scan_rate" --> world
   world -. "drone_odom_gt only, no TF" .-> drone
 ```
 
@@ -68,18 +68,37 @@ flowchart LR
   rate. Its pose is the sensor at the start of the revolution and its stamp is that start time,
   matching the cloud stamp. A point with `time` $\tau$ was measured at `stamp + τ`, in the
   sensor frame at that instant, so the whole cloud placed by this one transform still carries
-  the motion skew. The child frame is `tf_child_frame`.
-- By default that child is `lidar`, the same frame as the cloud, so RViz can place
-  `velodyne_points` in `world`.
-- A SLAM that publishes `map -> lidar` cannot share that child: a frame has one parent. Two ways
-  around it, and the cloud stays in `lidar` either way:
-  - `tf_child_frame: lidar_gt` publishes `world -> lidar_gt`. The trees stay separate. With the
-    SLAM map frame named `world`, RViz shows `lidar_gt` at the true pose and `lidar` at the
-    estimated one.
-  - `tf_inverse: true` publishes `lidar -> world` with the inverse pose. The SLAM keeps `lidar`,
-    and the tree is `map -> lidar -> world`. RViz with Fixed Frame `world` still places the cloud,
-    since the lookup runs back along that chain.
+  the motion skew.
+- By default `tf_inverse` is true, so the transform is `lidar -> world` with the inverse pose.
+  A SLAM that publishes `map -> lidar` keeps `lidar`, and the tree is `map -> lidar -> world`.
+  RViz with Fixed Frame `world` still places the cloud, since the lookup runs back along that chain.
+- Set `tf_inverse: false` to publish `world -> tf_child_frame` instead. That child is `lidar`
+  unless you rename it. A SLAM that also parents `lidar` then conflicts with it; set
+  `tf_child_frame: lidar_gt` so the trees stay separate. With the SLAM map frame named `world`,
+  RViz shows `lidar_gt` at the true pose and `lidar` at the estimated one.
 - No TF is published for the `drone` frame. Publish one from `drone_odom_gt` if you need it.
+
+## Publishing from the viewer
+
+The viewer of a catkin build can stand in for `sim_lidar` plus `sim_motion` or `sim_drone`. Check
+"Publish on ROS" in its ROS box, or start it with `--ros`. It becomes the node `lidar_sim_viewer`
+and publishes the simulation it draws. It does not read its own topics back.
+
+| Viewer motion | Stands in for | Published |
+| --- | --- | --- |
+| Static | `sim_lidar` with a fixed pose | `velodyne_points`, `/tf`, `lidar_odom_gt`, `imu/data`, `marker_lidar` (100 Hz) |
+| Circle | `sim_lidar` + `sim_motion` | The same, at the `sim_motion` `update_rate` |
+| Drone | `sim_lidar` + `sim_drone` | The same, plus `drone_odom_gt` and `marker_setpoint`. Subscribes to `drone_goal` |
+
+- Frames, `point_time`, `tf_child_frame` and `tf_inverse` come from the parameter file, as for
+  the nodes.
+- The simulation runs in real time while publishing: the speed is locked to 1x. Stamps are wall
+  clock, and Pause stops the messages; after a pause or Reset, the stamps continue from "now".
+- A pose on `drone_goal` checks the viewer's Goal box and moves its sliders. There is no interactive
+  marker, so RViz has no "Drone goal" handle here.
+- If no master answers, the viewer offers to start `roscore`. If another node is already called
+  `lidar_sim_viewer`, it refuses; start it with `__name:=<other name>`.
+- Do not run it together with `example.launch`: both publish the same topics.
 
 ## Driving the LiDAR from another source
 

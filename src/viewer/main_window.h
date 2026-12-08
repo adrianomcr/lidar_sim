@@ -41,6 +41,12 @@ class MainWindow : public QMainWindow {
 
   /// The LiDAR list offers every model file in the folder of `lidar_path`.
   void loadFiles(const QString& world_path, const QString& lidar_path, const QString& params_path);
+  /// Selects the motion and applies it.
+  void setMotionMode(MotionMode mode);
+  /// True when this build can publish on ROS.
+  static bool rosAvailable();
+  /// Turns on ROS publishing and plays. False when no master could be reached.
+  bool startRos();
   std::uint64_t scanRevision() const;
   int validPoints() const;
   QImage grabView();
@@ -82,7 +88,15 @@ class MainWindow : public QMainWindow {
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
   void setGoalEnabled(bool enabled);
+  /// Puts `position` and `yaw_deg` in the goal knobs without sending them.
+  void showGoal(const Eigen::Vector3d& position, double yaw_deg);
+  /// A goal from outside the window (the drone_goal topic): checks the box and sends it.
+  void takeGoal(const Waypoint& goal);
   void sendGoal();
+  /// "ROS" box of a build with ROS: publish the simulation as the node lidar_sim_viewer.
+  QGroupBox* buildRosBox(QWidget* parent);
+  /// Returns false, unchecking the box, when no master answers and none could be started.
+  bool setRosPublishing(bool enabled);
   /// Fits the slider ranges to the world bounds.
   void setGoalRanges();
 
@@ -170,6 +184,10 @@ class MainWindow : public QMainWindow {
   QSlider* goal_slider_[3] = {};
   QDoubleSpinBox* goal_yaw_ = nullptr;
   QDial* goal_dial_ = nullptr;
+
+  QCheckBox* ros_publish_ = nullptr;
+  QLabel* ros_status_ = nullptr;
+  std::shared_ptr<SimulationSink> ros_bridge_;  ///< Set while publishing on ROS.
 
   SimulationConfig loaded_config_;
   /// Last applied model. Keeps the name and the beam table, which the form does not edit.

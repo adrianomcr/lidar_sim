@@ -67,8 +67,10 @@ Give Docker access to the X server, then open a shell in the container:
 
 ```bash
 xhost +local:docker
-docker compose -f docker-compose.yaml run --rm lidar_sim bash
+docker compose -f docker-compose.yaml run --rm --name lidar_sim lidar_sim bash
 ```
+
+The container is named `lidar_sim`. `./docker.sh -r` does the same, and `./docker.sh -e` opens another shell in it. `docker compose run` without `--name` ignores `container_name` and creates `lidar_sim-lidar_sim-run-<hash>`.
 
 Inside the container, `roslaunch lidar_sim example.launch` starts the simulation.
 
@@ -76,7 +78,7 @@ The Dockerfile copies the package and compiles it while the image is built. `doc
 
 ```bash
 docker compose -f docker-compose.yaml build
-docker compose -f docker-compose.yaml run --rm lidar_sim bash
+docker compose -f docker-compose.yaml run --rm --name lidar_sim lidar_sim bash
 ```
 
 
@@ -103,13 +105,28 @@ Launch arguments:
 For example, `roslaunch lidar_sim example.launch lidar:=velodyne_vlp16 motion:=sim_drone rviz:=false`,
 or `roslaunch lidar_sim example.launch motion:=sim_drone goal_knobs:=true` to fly the drone by hand.
 
+### The viewer as a ROS node
+
+A viewer built by catkin has a ROS box. Checking "Publish on ROS" makes the viewer the node
+`lidar_sim_viewer`: what it simulates and draws is also published, with the topics and TF of
+`sim_lidar` and of the motion node. No launch file or RViz is needed. The viewer offers to start
+`roscore` when no master answers. While publishing, the simulation runs in real time (1x), and Pause
+stops the messages. From a terminal:
+
+```bash
+rosrun lidar_sim lidar_sim_viewer --ros --motion drone
+```
+
+Do not run it next to `example.launch`, which publishes the same topics
+([details](docs/ros_interface.md#publishing-from-the-viewer)).
+
 ### Nodes
 
 - `sim_lidar` subscribes to `lidar_odom_gt` (`nav_msgs/Odometry`, the sensor pose) and publishes
   `velodyne_points` (`sensor_msgs/PointCloud2` with fields `x y z intensity ring azimuth distance`,
-  a timestamp, and `return_number`) and the ground-truth TF `world -> tf_child_frame`
-  (the same as `lidar` unless you set another child, such as `lidar_gt`). Set `tf_inverse`
-  to publish `lidar -> world` instead, so a SLAM can parent `lidar`.
+  a timestamp, and `return_number`) and the ground-truth TF. By default this is `lidar -> world`
+  (`tf_inverse`), so a SLAM can parent `lidar`. Set `tf_inverse: false` to publish
+  `world -> tf_child_frame` instead (`lidar`, or another child such as `lidar_gt`).
 - `sim_motion` moves the LiDAR along a circle. It publishes `lidar_odom_gt`, `imu/data` and the
   `marker_lidar` marker.
 - `sim_drone` flies a quadrotor carrying the LiDAR through a waypoint mission. Besides the topics
@@ -215,7 +232,8 @@ The package is split in two libraries, plus a Qt viewer that does not need ROS:
   `DroneSimulator` (quadrotor controller and waypoint mission).
 - `lidar_sim_ros` wraps the core in ROS nodes (`include/lidar_sim/ros`): parameter loading,
   message conversions and the node classes used by the executables in `src/nodes`.
-- `lidar_sim_viewer` (`src/viewer`) is the Qt window described above. It links only the core.
+- `lidar_sim_viewer` (`src/viewer`) is the Qt window described above. The plain CMake build links
+  only the core; the catkin build also links `lidar_sim_ros`, for the ROS box.
 
 The LiDAR can therefore be simulated without ROS:
 

@@ -7,13 +7,12 @@
 sim_lidar:
   world_frame: world
   lidar_frame: lidar          # frame_id of velodyne_points
-  # Child of the ground-truth TF world_frame -> tf_child_frame. Same as lidar_frame by default,
-  # so RViz can place the cloud. A SLAM that also parents lidar (map -> lidar) conflicts with it.
-  # Either give the ground truth another child, such as lidar_gt, or set tf_inverse below.
+  # Ground-truth TF. With tf_inverse, publish lidar_frame -> world_frame with the inverse pose,
+  # so a SLAM can parent lidar (map -> lidar -> world). tf_child_frame is then unused.
+  # Set tf_inverse to false to publish world_frame -> tf_child_frame instead. That child is
+  # lidar_frame unless you set another name, such as lidar_gt, when a SLAM also parents lidar.
   tf_child_frame: lidar
-  # When true, publish lidar_frame -> world_frame with the inverse pose instead, so the SLAM
-  # keeps lidar as its child and the tree is map -> lidar -> world. tf_child_frame is then unused.
-  tf_inverse: false
+  tf_inverse: true
   # Per-point timestamp in velodyne_points. The value is the offset from the start of the
   # revolution. sim keeps this simulator's original field. The other two match the ROS drivers:
   #   sim:      field "time", float64 (datatype 8), seconds

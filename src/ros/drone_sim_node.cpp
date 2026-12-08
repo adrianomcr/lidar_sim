@@ -6,7 +6,6 @@
 
 #include <nav_msgs/Odometry.h>
 
-#include "lidar_sim/math_utils.h"
 #include "lidar_sim/ros/conversions.h"
 #include "lidar_sim/ros/params.h"
 
@@ -22,33 +21,6 @@ SimulationConfig::Drone readParams(const ros::NodeHandle& pnh) {
     throw std::runtime_error("'" + paramPath(pnh) + "update_rate' must be positive");
   }
   return params;
-}
-
-geometry_msgs::Pose toPoseMsg(const Waypoint& waypoint) {
-  const Eigen::Quaterniond q = quaternionFromRpy(0.0, 0.0, waypoint.yaw);
-  geometry_msgs::Pose pose;
-  pose.position.x = waypoint.position.x();
-  pose.position.y = waypoint.position.y();
-  pose.position.z = waypoint.position.z();
-  pose.orientation.w = q.w();
-  pose.orientation.x = q.x();
-  pose.orientation.y = q.y();
-  pose.orientation.z = q.z();
-  return pose;
-}
-
-/// An all-zero orientation, as sent by a message that only sets the position, is yaw 0.
-Waypoint toWaypoint(const geometry_msgs::Pose& pose) {
-  Waypoint waypoint;
-  waypoint.position = Eigen::Vector3d(pose.position.x, pose.position.y, pose.position.z);
-  Eigen::Quaterniond q(pose.orientation.w, pose.orientation.x, pose.orientation.y,
-                       pose.orientation.z);
-  if (q.norm() > 1e-9) {
-    q.normalize();
-    waypoint.yaw = std::atan2(2.0 * (q.w() * q.z() + q.x() * q.y()),
-                              1.0 - 2.0 * (q.y() * q.y() + q.z() * q.z()));
-  }
-  return waypoint;
 }
 
 visualization_msgs::InteractiveMarkerControl axisControl(const std::string& name, double x,

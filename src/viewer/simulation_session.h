@@ -18,10 +18,9 @@
 #include "lidar_sim/motion/motion_simulator.h"
 #include "lidar_sim/sim_config.h"
 #include "lidar_sim/world.h"
+#include "simulation_sink.h"
 
 namespace lidar_sim {
-
-enum class MotionMode { Static, Circle, Drone };
 
 /// Runs the LiDAR and the selected motion model off the GUI thread.
 ///
@@ -66,6 +65,9 @@ class SimulationSession {
   /// Drone mode: fly to `goal` instead of the waypoints. Kept across start() and resetTime().
   void setDroneGoal(const Waypoint& goal);
   void clearDroneGoal();
+  /// Streams the run to `sink` while it plays, one motion step per wall-clock step, so its
+  /// timing follows the wall clock. Null detaches it. Kept across start().
+  void setSink(std::shared_ptr<SimulationSink> sink);
   bool playing() const { return playing_.load(); }
 
   /// Copies the latest numbers. The point and line buffers are copied only when their revision
@@ -80,7 +82,11 @@ class SimulationSession {
   /// Hands a goal changed by the GUI, or any goal with `force`, to the drone. Returns true when
   /// the drone got it.
   bool applyDroneGoal(bool force = false);
-  void scan();
+  /// The sink, after telling a newly attached one about the run. Simulation thread only.
+  std::shared_ptr<SimulationSink> activeSink();
+  MotionSample motionSample() const;
+  /// Casts the revolution and returns the pose the cloud is expressed in.
+  TimedPose scan();
   void publishLines();
   void setError(const std::string& message);
   void storeScan(const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation);
@@ -129,6 +135,8 @@ class SimulationSession {
   bool goal_enabled_ = false;  ///< Guarded by mutex_, like goal_ and goal_revision_.
   Waypoint goal_;
   std::uint64_t goal_revision_ = 0;
+  std::shared_ptr<SimulationSink> sink_;  ///< Guarded by mutex_, like sink_started_.
+  bool sink_started_ = false;
   std::atomic<bool> stop_{false};
   std::atomic<bool> playing_{false};
   std::atomic<bool> reset_requested_{false};

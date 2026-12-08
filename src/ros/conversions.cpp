@@ -7,6 +7,8 @@
 
 #include <sensor_msgs/PointField.h>
 
+#include "lidar_sim/math_utils.h"
+
 namespace lidar_sim {
 
 namespace {
@@ -186,6 +188,40 @@ geometry_msgs::TransformStamped toTransformMsg(const Eigen::Vector3d& position,
   msg.transform.translation = toVector3Msg(position);
   msg.transform.rotation = toQuaternionMsg(orientation);
   return msg;
+}
+
+geometry_msgs::TransformStamped toGroundTruthTransform(const Eigen::Vector3d& position,
+                                                       const Eigen::Quaterniond& orientation,
+                                                       const SimulationConfig::Lidar& params,
+                                                       const ros::Time& stamp) {
+  if (params.tf_inverse) {
+    const Eigen::Quaterniond rotation = orientation.normalized().inverse();
+    return toTransformMsg(-(rotation * position), rotation, params.lidar_frame,
+                          params.world_frame, stamp);
+  }
+  return toTransformMsg(position, orientation, params.world_frame, params.tf_child_frame, stamp);
+}
+
+geometry_msgs::Pose toPoseMsg(const Waypoint& waypoint) {
+  geometry_msgs::Pose pose;
+  pose.position.x = waypoint.position.x();
+  pose.position.y = waypoint.position.y();
+  pose.position.z = waypoint.position.z();
+  pose.orientation = toQuaternionMsg(quaternionFromRpy(0.0, 0.0, waypoint.yaw));
+  return pose;
+}
+
+Waypoint toWaypoint(const geometry_msgs::Pose& pose) {
+  Waypoint waypoint;
+  waypoint.position = Eigen::Vector3d(pose.position.x, pose.position.y, pose.position.z);
+  Eigen::Quaterniond q(pose.orientation.w, pose.orientation.x, pose.orientation.y,
+                       pose.orientation.z);
+  if (q.norm() > 1e-9) {
+    q.normalize();
+    waypoint.yaw = std::atan2(2.0 * (q.w() * q.z() + q.x() * q.y()),
+                              1.0 - 2.0 * (q.y() * q.y() + q.z() * q.z()));
+  }
+  return waypoint;
 }
 
 visualization_msgs::Marker makeMarker(const MarkerStyle& style, const std::string& name, int type,

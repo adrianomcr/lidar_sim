@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -17,6 +18,9 @@
 #include "lidar_sim/world_file.h"
 #include "main_window.h"
 #include "scene_mesh.h"
+#ifdef LIDAR_SIM_VIEWER_ROS
+#include "ros_bridge.h"
+#endif
 
 namespace {
 
@@ -25,22 +29,46 @@ struct Options {
   std::string lidar;
   std::string params;
   std::string snapshot;
+  std::string motion;
+  std::vector<std::string> remappings;
+  bool ros = false;
   bool check = false;
   bool help = false;
 };
 
 void printHelp() {
   std::cout
-      << "Usage: lidar_sim_viewer [--world file] [--lidar file] [--params file] [--check]\n"
+      << "Usage: lidar_sim_viewer [--world file] [--lidar file] [--params file]\n"
+      << "                        [--motion static|circle|drone] [--ros] [--check]\n"
       << "                        [--snapshot file]\n"
       << "\n"
       << "  --world file      World YAML. Default: config/worlds/room_primitives.yaml\n"
       << "  --lidar file      LiDAR model YAML. Default: config/lidars/ouster_os0_64.yaml\n"
       << "                    The viewer lists every model in the folder of this file\n"
       << "  --params file     Parameter YAML. Default: config/params.yaml\n"
+      << "  --motion mode     Motion at startup. Default: circle\n"
+      << "  --ros             Publish on ROS as the node lidar_sim_viewer and play\n"
+      << "                    (only in a build made with ROS)\n"
       << "  --check           Load the files, tessellate the world, compute one scan and exit\n"
       << "  --snapshot file   Save a PNG of the first view and exit\n"
       << "                    (QT_QPA_PLATFORM=offscreen works when there is no display)\n";
+}
+
+volatile std::sig_atomic_t g_quit = 0;
+
+extern "C" void requestQuit(int) { g_quit = 1; }
+
+bool parseMotion(const std::string& name, lidar_sim::MotionMode& mode) {
+  if (name == "static") {
+    mode = lidar_sim::MotionMode::Static;
+  } else if (name == "circle") {
+    mode = lidar_sim::MotionMode::Circle;
+  } else if (name == "drone") {
+    mode = lidar_sim::MotionMode::Drone;
+  } else {
+    return false;
+  }
+  return true;
 }
 
 std::string defaultFile(const std::string& name, const char* argv0) {
@@ -185,17 +213,36 @@ int main(int argc, char** argv) {
       options.params = need("--params");
     } else if (arg == "--snapshot") {
       options.snapshot = need("--snapshot");
+    } else if (arg == "--motion") {
+      options.motion = need("--motion");
+    } else if (arg == "--ros") {
+      options.ros = true;
     } else if (arg == "--check") {
       options.check = true;
+    } else if (arg.find(":=") != std::string::npos) {
+      // ROS remappings such as __name:= and __log:=, added by roslaunch.
+      options.remappings.push_back(arg);
     } else {
       std::cerr << "unknown argument " << arg << "\n";
       options.help = true;
     }
   }
+  lidar_sim::MotionMode motion = lidar_sim::MotionMode::Circle;
+  if (!options.motion.empty() && !parseMotion(options.motion, motion)) {
+    std::cerr << "--motion must be static, circle or drone\n";
+    options.help = true;
+  }
+  if (options.ros && !lidar_sim::MainWindow::rosAvailable()) {
+    std::cerr << "--ros needs a viewer built with ROS (catkin build in a sourced workspace)\n";
+    return 2;
+  }
   if (options.help) {
     printHelp();
     return 2;
   }
+#ifdef LIDAR_SIM_VIEWER_ROS
+  lidar_sim::RosBridge::setRemappings(options.remappings);
+#endif
   if (options.check) {
     return runCheck(options.world, options.lidar, options.params);
   }
@@ -214,11 +261,28 @@ int main(int argc, char** argv) {
   app.setApplicationName("lidar_sim_viewer");
   app.setStyle("Fusion");
 
+  // Ctrl+C, and the SIGINT of roslaunch, close the window so ROS shuts down cleanly.
+  std::signal(SIGINT, requestQuit);
+  std::signal(SIGTERM, requestQuit);
+  auto* quit_poll = new QTimer(&app);
+  QObject::connect(quit_poll, &QTimer::timeout, &app, [] {
+    if (g_quit != 0) {
+      QApplication::quit();
+    }
+  });
+  quit_poll->start(100);
+
   lidar_sim::MainWindow window;
   window.resize(1280, 800);
   window.show();
   window.loadFiles(QString::fromStdString(options.world), QString::fromStdString(options.lidar),
                    QString::fromStdString(options.params));
+  if (!options.motion.empty()) {
+    window.setMotionMode(motion);
+  }
+  if (options.ros && !window.startRos()) {
+    return 1;
+  }
 
   if (!options.snapshot.empty()) {
     QElapsedTimer elapsed;
