@@ -221,7 +221,7 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `gravity` | double | 9.81 | [m/s²] |
 | `drag_coefficient` | double | 0.1 | Linear drag per unit mass $c_d$ [1/s] |
 | `hover_duration` | double | 10.0 | Hover time before the mission [s] |
-| `min_attitude_control_altitude` | double | 5.0 | Attitude frozen below this altitude [m] |
+| `min_attitude_control_altitude` | double | 5.0 | Take-off climb: attitude frozen until this altitude [m] |
 | `initial_position` | double[3] | [0, 0, 2] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Initial drone orientation |
 | `lidar_mount_rpy_deg` | double[3] | [15, 15, 0] | LiDAR orientation relative to the drone |
@@ -262,7 +262,7 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 | --- | --- |
 | World / Params | Paths of the scene and the parameter file. Browse accepts a YAML world or a PLY mesh |
 | LiDAR | Model files of the folder of the current model (`config/lidars/` by default). Picking one loads it; Browse opens a model from anywhere |
-| Reload World / LiDAR / Parameters | Read the file again, dropping edits made in the form |
+| Reload World / LiDAR / Params | Read the file again, dropping edits made in the form |
 | LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |
 | Save model as | Write the model fields to a new file in `config/lidars/` format. The file then appears in the LiDAR list |
 | LiDAR (settings) | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |

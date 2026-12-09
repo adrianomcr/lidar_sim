@@ -110,6 +110,8 @@ target_link_libraries(lidar_sim_core PUBLIC ${YAML_CPP_LIBRARIES} Threads::Threa
 
 add_executable(mesh_scan_test src/mesh_scan_test.cpp)
 target_link_libraries(mesh_scan_test PRIVATE lidar_sim_core)
+add_executable(drone_flight_test src/drone_flight_test.cpp)
+target_link_libraries(drone_flight_test PRIVATE lidar_sim_core)
 if(TARGET Eigen3::Eigen)
   target_link_libraries(lidar_sim_core PUBLIC Eigen3::Eigen)
 else()

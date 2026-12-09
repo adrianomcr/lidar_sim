@@ -27,7 +27,7 @@ class QuadrotorController {
     double cruise_speed = 1.0;           ///< Speed far from the waypoint [m/s].
     double distance_gain = 1.0;          ///< How fast the speed saturates with distance [1/m].
     double velocity_gain = 1.0;          ///< Acceleration per m/s of velocity error [1/s].
-    double attitude_gain = 1.0;          ///< Body rate per unit of sin(attitude error) [rad/s].
+    double attitude_gain = 1.0;          ///< Body rate per radian of attitude error [1/s].
     double max_thrust_to_weight = 1.3;   ///< Thrust limit as a multiple of gravity.
     double max_yaw_rate = 0.3;           ///< Limit of the body z rate [rad/s].
   };

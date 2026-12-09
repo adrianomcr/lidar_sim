@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -31,6 +32,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTableWidget>
 #include <QThread>
 #include <QTimer>
@@ -51,9 +53,38 @@
 namespace lidar_sim {
 namespace {
 
+/// Narrowest a spin box gets when the panel is short of room. Typical values still fit.
+int compactSpinWidth(const QAbstractSpinBox& box) {
+  return box.fontMetrics().horizontalAdvance(QStringLiteral("-0000.00")) + 24;
+}
+
 class DoubleBox : public QDoubleSpinBox {
  public:
   using QDoubleSpinBox::QDoubleSpinBox;
+
+  /// Up to decimals() digits, without trailing zeros: 10, 1.6666667.
+  QString textFromValue(double value) const override {
+    QString text = locale().toString(value, 'f', decimals());
+    text.remove(locale().groupSeparator());
+    const QString point(locale().decimalPoint());
+    if (text.contains(point)) {
+      while (text.endsWith(QLatin1Char('0'))) {
+        text.chop(1);
+      }
+      if (text.endsWith(point)) {
+        text.chop(point.size());
+      }
+    }
+    if (text == QStringLiteral("-0")) {
+      text = QStringLiteral("0");
+    }
+    return text;
+  }
+
+  QSize minimumSizeHint() const override {
+    const QSize hint = QDoubleSpinBox::minimumSizeHint();
+    return QSize(std::min(hint.width(), compactSpinWidth(*this)), hint.height());
+  }
 
  protected:
   void wheelEvent(QWheelEvent* event) override {
@@ -69,6 +100,11 @@ class IntBox : public QSpinBox {
  public:
   using QSpinBox::QSpinBox;
 
+  QSize minimumSizeHint() const override {
+    const QSize hint = QSpinBox::minimumSizeHint();
+    return QSize(std::min(hint.width(), compactSpinWidth(*this)), hint.height());
+  }
+
  protected:
   void wheelEvent(QWheelEvent* event) override {
     if (!hasFocus()) {
@@ -80,6 +116,26 @@ class IntBox : public QSpinBox {
 };
 
 QString numberText(double value) { return QString::number(value, 'g', 10); }
+
+/// Gives a stacked widget the height of its current page, not of its tallest one.
+void fitStackToPage(QStackedWidget* stack) {
+  for (int i = 0; i < stack->count(); ++i) {
+    const QSizePolicy::Policy vertical =
+        i == stack->currentIndex() ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+    stack->widget(i)->setSizePolicy(QSizePolicy::Preferred, vertical);
+  }
+  stack->updateGeometry();
+}
+
+/// Labels in a column, fields filling the rest of the width.
+QFormLayout* makeForm(QWidget* parent) {
+  auto* form = new QFormLayout(parent);
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+  form->setHorizontalSpacing(8);
+  form->setVerticalSpacing(4);
+  return form;
+}
 
 /// Dial value of a yaw in [-180, 180] deg: the goal dial holds yaw + 180.
 int dialFromYaw(double degrees) {
@@ -195,59 +251,64 @@ void MainWindow::buildUi() {
   auto* panel_layout = new QVBoxLayout(panel);
   panel_layout->setContentsMargins(8, 8, 8, 8);
   auto* intro = new QLabel(
-      "Runs without ROS. The LiDAR models of config/lidars and config/params.yaml are the files "
-      "the launch file loads. A YAML world stays on the CPU; a PLY mesh is ray-cast on the GPU. "
-      "Large planes are drawn translucent so a closed scene stays visible.",
+      "A YAML world is ray-cast on the CPU, a PLY mesh on the GPU. Large planes are drawn "
+      "translucent so a closed scene stays visible.",
       panel);
   intro->setWordWrap(true);
+  intro->setForegroundRole(QPalette::PlaceholderText);
   panel_layout->addWidget(intro);
 
   auto* files = new QGroupBox("Files", panel);
-  auto* files_layout = new QVBoxLayout(files);
-  auto fileRow = [&](const QString& label, QLineEdit*& edit, const QString& button_text,
-                     auto on_button) {
-    auto* row = new QHBoxLayout();
-    edit = new QLineEdit(files);
-    auto* button = new QPushButton(button_text, files);
-    row->addWidget(new QLabel(label, files));
-    row->addWidget(edit, 1);
-    row->addWidget(button);
-    files_layout->addLayout(row);
-    QObject::connect(button, &QPushButton::clicked, this, on_button);
+  auto* files_form = makeForm(files);
+  // A field and its Browse button. The field takes the room left, so the button stays visible.
+  auto fileRow = [&](const QString& label, QWidget* field, const QString& tip, auto on_browse) {
+    auto* row = new QWidget(files);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    field->setParent(row);
+    field->setMinimumWidth(80);
+    field->setSizePolicy(QSizePolicy::Ignored, field->sizePolicy().verticalPolicy());
+    field->setToolTip(tip);
+    auto* button = new QPushButton("Browse", row);
+    button->setToolTip(tip);
+    layout->addWidget(field, 1);
+    layout->addWidget(button);
+    files_form->addRow(label, row);
+    QObject::connect(button, &QPushButton::clicked, this, on_browse);
   };
-  fileRow("World", world_path_, "Browse", [this] { browseWorld(); });
-  world_path_->setToolTip("YAML world of primitives, or a PLY triangle mesh.");
-  {
-    auto* row = new QHBoxLayout();
-    lidar_model_ = new QComboBox(files);
-    lidar_model_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    lidar_model_->setMinimumContentsLength(12);
-    auto* button = new QPushButton("Browse", files);
-    row->addWidget(new QLabel("LiDAR", files));
-    row->addWidget(lidar_model_, 1);
-    row->addWidget(button);
-    files_layout->addLayout(row);
-    QObject::connect(button, &QPushButton::clicked, this, [this] { browseLidar(); });
-    QObject::connect(lidar_model_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                     [this](int) { loadLidar(); });
-  }
-  fileRow("Params", params_path_, "Browse", [this] { browseParams(); });
-  auto* reload_row = new QHBoxLayout();
-  auto* reload_world = new QPushButton("World", files);
-  auto* reload_lidar = new QPushButton("LiDAR", files);
-  auto* reload_params = new QPushButton("Parameters", files);
+  world_path_ = new QLineEdit(files);
+  fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY triangle mesh (GPU)",
+          [this] { browseWorld(); });
+  lidar_model_ = new QComboBox(files);
+  lidar_model_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  lidar_model_->setMinimumContentsLength(8);
+  fileRow("LiDAR", lidar_model_, "LiDAR model file", [this] { browseLidar(); });
+  QObject::connect(lidar_model_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                   [this](int) { loadLidar(); });
+  params_path_ = new QLineEdit(files);
+  fileRow("Params", params_path_, "Parameter file, as loaded by the launch file",
+          [this] { browseParams(); });
+  auto* reload_row = new QWidget(files);
+  auto* reload_layout = new QHBoxLayout(reload_row);
+  reload_layout->setContentsMargins(0, 0, 0, 0);
+  reload_layout->setSpacing(4);
+  auto* reload_world = new QPushButton("World", reload_row);
+  auto* reload_lidar = new QPushButton("LiDAR", reload_row);
+  auto* reload_params = new QPushButton("Params", reload_row);
   reload_world->setToolTip("Read the YAML world or the PLY mesh again");
   reload_lidar->setToolTip("Read the LiDAR model file again");
   reload_params->setToolTip("Read the parameter file again");
-  reload_row->addWidget(new QLabel("Reload", files));
-  reload_row->addWidget(reload_world);
-  reload_row->addWidget(reload_lidar);
-  reload_row->addWidget(reload_params);
-  files_layout->addLayout(reload_row);
+  for (QPushButton* button : {reload_world, reload_lidar, reload_params}) {
+    button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + 16);
+    reload_layout->addWidget(button, 1);
+  }
+  files_form->addRow("Reload", reload_row);
   panel_layout->addWidget(files);
 
   auto* model_box = new QGroupBox("LiDAR model", panel);
-  auto* model_form = new QFormLayout(model_box);
+  auto* model_form = makeForm(model_box);
   scan_rate_ = addDouble(model_form, "Scan rate", 0.1, 100.0, " Hz");
   azimuth_steps_ = addInt(model_form, "Azimuth steps", 1, 20000, "");
   num_rings_ = addInt(model_form, "Rings", 1, 1024, "");
@@ -275,7 +336,7 @@ void MainWindow::buildUi() {
   panel_layout->addWidget(model_box);
 
   auto* lidar_box = new QGroupBox("LiDAR", panel);
-  auto* lidar_form = new QFormLayout(lidar_box);
+  auto* lidar_form = makeForm(lidar_box);
   disable_skew_ = new QCheckBox("Disable skew", lidar_box);
   disable_skew_->setToolTip(
       "Cast every beam from the pose at the start of the revolution. The scan still waits until "
@@ -312,7 +373,11 @@ void MainWindow::buildUi() {
   stack->addWidget(static_page);
 
   auto* circle_page = new QWidget(stack);
-  auto* circle_form = new QFormLayout(circle_page);
+  auto* circle_layout = new QVBoxLayout(circle_page);
+  circle_layout->setContentsMargins(0, 0, 0, 0);
+  auto* circle_box = new QGroupBox("Circle", circle_page);
+  circle_layout->addWidget(circle_box);
+  auto* circle_form = makeForm(circle_box);
   motion_rate_ = addDouble(circle_form, "Update rate", 1.0, 1000.0, " Hz");
   motion_gravity_ = addDouble(circle_form, "Gravity", 0.0, 50.0, " m/s²");
   start_delay_ = addDouble(circle_form, "Start delay", 0.0, 10000.0, " s");
@@ -339,15 +404,18 @@ void MainWindow::buildUi() {
 
   auto* drone_page = new QWidget(stack);
   auto* drone_layout = new QVBoxLayout(drone_page);
+  drone_layout->setContentsMargins(0, 0, 0, 0);
   drone_layout->addWidget(buildGoalBox(drone_page));
-  auto* drone_form_widget = new QWidget(drone_page);
-  auto* drone_form = new QFormLayout(drone_form_widget);
-  drone_form->setContentsMargins(0, 0, 0, 0);
+  auto* drone_box = new QGroupBox("Drone", drone_page);
+  auto* drone_form = makeForm(drone_box);
   drone_rate_ = addDouble(drone_form, "Update rate", 1.0, 1000.0, " Hz");
   drone_gravity_ = addDouble(drone_form, "Gravity", 0.0, 50.0, " m/s²");
   drag_ = addDouble(drone_form, "Drag coefficient", 0.0, 100.0, " 1/s");
   hover_ = addDouble(drone_form, "Hover duration", 0.0, 10000.0, " s");
   min_altitude_ = addDouble(drone_form, "Min attitude altitude", -1000.0, 10000.0, " m");
+  min_altitude_->setToolTip(
+      "Take-off: after the hover the drone climbs straight up to this altitude, once. Skipped "
+      "when the target is lower.");
   addVector(drone_form, "Initial position", drone_x_, drone_y_, drone_z_, -10000.0, 10000.0, " m");
   addVector(drone_form, "Initial rpy", drone_roll_, drone_pitch_, drone_yaw_, -360.0, 360.0,
             " deg");
@@ -359,37 +427,50 @@ void MainWindow::buildUi() {
   attitude_gain_ = addDouble(drone_form, "Attitude gain", 0.0, 100.0, " 1/s");
   max_thrust_ = addDouble(drone_form, "Max thrust / weight", 0.1, 10.0, "");
   max_yaw_rate_ = addDouble(drone_form, "Max yaw rate", 0.0, 20.0, " rad/s");
-  drone_layout->addWidget(drone_form_widget);
+  drone_layout->addWidget(drone_box);
 
-  waypoints_ = new QTableWidget(0, 5, drone_page);
+  auto* waypoint_box = new QGroupBox("Waypoints", drone_page);
+  waypoint_box->setToolTip("Each waypoint becomes the target once the time passes its Time.");
+  auto* waypoint_layout = new QVBoxLayout(waypoint_box);
+  waypoints_ = new QTableWidget(0, 5, waypoint_box);
   waypoints_->setHorizontalHeaderLabels({"Time [s]", "X [m]", "Y [m]", "Z [m]", "Yaw [deg]"});
   waypoints_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   waypoints_->verticalHeader()->setVisible(false);
+  waypoints_->verticalHeader()->setDefaultSectionSize(waypoints_->fontMetrics().height() + 8);
   waypoints_->setSelectionBehavior(QAbstractItemView::SelectRows);
   waypoints_->setMinimumHeight(160);
-  drone_layout->addWidget(waypoints_);
+  waypoint_layout->addWidget(waypoints_);
   auto* waypoint_buttons = new QHBoxLayout();
-  auto* add_waypoint = new QPushButton("Add waypoint", drone_page);
-  auto* remove_waypoint = new QPushButton("Remove waypoint", drone_page);
+  auto* add_waypoint = new QPushButton("Add", waypoint_box);
+  auto* remove_waypoint = new QPushButton("Remove", waypoint_box);
+  add_waypoint->setToolTip("Append a copy of the last waypoint, 10 s later");
+  remove_waypoint->setToolTip("Remove the selected waypoint, or the last one");
   waypoint_buttons->addWidget(add_waypoint);
   waypoint_buttons->addWidget(remove_waypoint);
-  drone_layout->addLayout(waypoint_buttons);
+  waypoint_layout->addLayout(waypoint_buttons);
+  drone_layout->addWidget(waypoint_box);
   stack->addWidget(drone_page);
   stack->setCurrentIndex(1);
+  fitStackToPage(stack);
   panel_layout->addWidget(stack);
   panel_layout->addStretch(1);
 
   auto* scroll = new QScrollArea(this);
   scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   scroll->setWidget(panel);
-  scroll->setMinimumWidth(340);
+  // Never narrower than the panel content, so no field or button is cut off on the right.
+  const int scrollbar = scroll->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, scroll);
+  scroll->setMinimumWidth(panel->minimumSizeHint().width() + scrollbar);
 
   auto* splitter = new QSplitter(this);
   splitter->addWidget(scroll);
   splitter->addWidget(view_);
+  splitter->setChildrenCollapsible(false);
   splitter->setStretchFactor(0, 0);
   splitter->setStretchFactor(1, 1);
-  splitter->setSizes({390, 900});
+  splitter->setSizes({std::max(panel->sizeHint().width() + scrollbar, 400), 900});
   setCentralWidget(splitter);
 
   QObject::connect(apply_button_, &QPushButton::clicked, this, [this] {
@@ -418,6 +499,7 @@ void MainWindow::buildUi() {
   QObject::connect(motion_mode_, qOverload<int>(&QComboBox::currentIndexChanged), this,
                    [this, stack](int index) {
                      stack->setCurrentIndex(index);
+                     fitStackToPage(stack);
                      markDirty();
                    });
   QObject::connect(waypoints_, &QTableWidget::itemChanged, this, [this] { markDirty(); });
@@ -489,28 +571,31 @@ void MainWindow::addVector(QFormLayout* form, const QString& label, QDoubleSpinB
   auto* row = new QWidget(form->parentWidget());
   auto* layout = new QHBoxLayout(row);
   layout->setContentsMargins(0, 0, 0, 0);
-  const QString tips[] = {"x", "y", "z"};
+  layout->setSpacing(4);
+  const QString unit = suffix.trimmed();
+  const bool angles = unit == QStringLiteral("deg");
+  const QString tips[] = {angles ? "roll" : "x", angles ? "pitch" : "y", angles ? "yaw" : "z"};
   QDoubleSpinBox** boxes[] = {&x, &y, &z};
   for (int i = 0; i < 3; ++i) {
     auto* box = new DoubleBox(row);
     box->setRange(minimum, maximum);
     box->setDecimals(8);
     box->setSingleStep(0.1);
-    box->setSuffix(suffix);
     box->setFocusPolicy(Qt::StrongFocus);
-    box->setToolTip(tips[i]);
+    box->setToolTip(unit.isEmpty() ? tips[i] : tips[i] + " [" + unit + "]");
     QObject::connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
                      [this](double) { markDirty(); });
-    layout->addWidget(box);
+    layout->addWidget(box, 1);
     *boxes[i] = box;
   }
-  form->addRow(label, row);
+  // Three boxes share the row, so the unit goes in the label once.
+  form->addRow(unit.isEmpty() ? label : label + " [" + unit + "]", row);
 }
 
 QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
   auto* box = new QGroupBox("Goal", parent);
   box->setToolTip("Moves the drone while it flies, also when paused. Not saved to the file.");
-  auto* form = new QFormLayout(box);
+  auto* form = makeForm(box);
   goal_enabled_ = new QCheckBox("Fly to this goal instead of the waypoints", box);
   form->addRow(goal_enabled_);
   QObject::connect(goal_enabled_, &QCheckBox::toggled, this,
@@ -528,6 +613,8 @@ QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
     value->setSingleStep(0.1);
     value->setSuffix(" m");
     value->setFocusPolicy(Qt::StrongFocus);
+    // Typed values go to the drone on Enter, not digit by digit.
+    value->setKeyboardTracking(false);
     layout->addWidget(slider, 1);
     layout->addWidget(value);
     form->addRow(labels[i], row);
@@ -563,6 +650,7 @@ QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
   goal_yaw_->setSuffix(" deg");
   goal_yaw_->setWrapping(true);
   goal_yaw_->setFocusPolicy(Qt::StrongFocus);
+  goal_yaw_->setKeyboardTracking(false);
   yaw_layout->addWidget(goal_dial_);
   yaw_layout->addStretch(1);
   yaw_layout->addWidget(goal_yaw_);

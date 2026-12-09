@@ -13,9 +13,10 @@ namespace lidar_sim {
 
 /// Quadrotor carrying a LiDAR, flying a waypoint mission.
 ///
-/// The drone hovers in place for `hover_duration`, then follows the mission. Below
-/// `min_attitude_control_altitude` the attitude is frozen, so it climbs straight up first.
-/// A goal set with setGoal() replaces the mission, the hover and that climb until clearGoal().
+/// Take-off: the drone hovers in place for `hover_duration`, then climbs straight up with the
+/// attitude frozen until `min_attitude_control_altitude`, then follows the mission. The climb is
+/// skipped when the target is lower than that altitude. After take-off the drone flies at any
+/// height. A goal set with setGoal() replaces the mission until clearGoal() and ends take-off.
 /// Dynamics: thrust along body z, gravity and linear drag; body rates are tracked perfectly.
 class DroneSimulator {
  public:
@@ -56,7 +57,8 @@ class DroneSimulator {
   Waypoint target_;
   Waypoint goal_;
   bool has_goal_ = false;
-  double time_ = 0.0;  ///< `t` of the last step.
+  bool taken_off_ = false;  ///< Hover and climb are over, for the rest of the flight.
+  double time_ = 0.0;       ///< `t` of the last step.
 };
 
 }  // namespace lidar_sim
