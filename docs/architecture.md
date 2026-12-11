@@ -53,6 +53,8 @@ lidar_sim/
 │   ├── sim_config.h         loader and writer for params.yaml
 │   ├── world.h              scene container (ray casting against all primitives)
 │   ├── world_file.h         world file parser and loader
+│   ├── triangle_mesh.h      PLY loader and CPU bounding-volume hierarchy
+│   ├── gpu_mesh_scanner.h   GPU ray cast of a PLY mesh
 │   └── math_utils.h         angle helpers
 ├── launch/example.launch    full simulation: LiDAR, motion model and RViz
 ├── rviz/config.rviz
@@ -109,6 +111,9 @@ classDiagram
   [Plane constraints](constraints.md).
 - **`World`** is a list of primitives. `castRay()` returns the distance to the closest hit.
   `loadWorldFile()` builds a world from YAML (see [Configuration](configuration.md)).
+  A `.ply` path is a `TriangleMesh` instead. `buildMeshBvh()` builds a bounding-volume hierarchy
+  on the CPU, and `GpuMeshScanner` traverses it on the GPU. The scanner's beam directions,
+  per-column poses, range limits and range noise stay on the host.
 - **`LidarScanner`** precomputes the beam directions from a `LidarConfig` and fills one
   `LidarReturn` per beam and firing. See [LiDAR model](lidar_model.md).
 

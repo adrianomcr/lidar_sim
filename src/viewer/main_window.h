@@ -12,6 +12,7 @@
 #include <QString>
 
 #include "lidar_sim/sim_config.h"
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/world.h"
 #include "simulation_session.h"
 
@@ -68,7 +69,10 @@ class MainWindow : public QMainWindow {
   LidarModel readModel() const;
   MotionMode currentMode() const;
   void validate(const SimulationConfig& config, const LidarModel& model) const;
-  void applyWithWorld(const std::shared_ptr<const World>& world);
+  void applyScene(const std::shared_ptr<const World>& world,
+                  const std::shared_ptr<const TriangleMesh>& mesh);
+  /// Reads a YAML world or a PLY mesh, applies it and draws it.
+  void openScene(const QString& path);
   void reloadWorld();
   /// Lists the model files of `directory` in the LiDAR box, plus `selected` if it is elsewhere.
   void listLidarModels(const QString& directory, const QString& selected);
@@ -193,6 +197,8 @@ class MainWindow : public QMainWindow {
   /// Last applied model. Keeps the name and the beam table, which the form does not edit.
   LidarModel loaded_model_;
   std::shared_ptr<const World> world_;
+  std::shared_ptr<const TriangleMesh> mesh_;
+  QString scene_unit_ = "objects";
   SimulationSession session_;
   Eigen::Vector3d bounds_min_ = Eigen::Vector3d::Zero();
   Eigen::Vector3d bounds_max_ = Eigen::Vector3d::Ones();

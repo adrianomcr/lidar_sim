@@ -1,5 +1,6 @@
 <launch>
-  <!-- Scene seen by the LiDAR (any file in config/worlds) and runtime parameters of every node. -->
+  <!-- Scene seen by the LiDAR. A YAML world stays on the CPU. A .ply path is a triangle mesh
+       ray-cast on the GPU, in a build made with the CUDA toolkit. -->
   <arg name="world" default="$(find lidar_sim)/config/worlds/hangar_airplane.yaml"/>
   <arg name="params" default="$(find lidar_sim)/config/params.yaml"/>
   <!-- LiDAR model: `lidar` names a file of config/lidars. `lidar_file` takes any model file. -->

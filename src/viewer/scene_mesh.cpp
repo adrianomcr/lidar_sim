@@ -467,4 +467,45 @@ SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects) {
   return mesh;
 }
 
+SceneMesh buildSceneMesh(const TriangleMesh& mesh) {
+  SceneMesh draw;
+  draw.opaque_vertices.reserve(mesh.triangles.size() * 27);
+  draw.opaque_indices.reserve(mesh.triangles.size() * 3);
+  const Eigen::Vector3f color(0.55f, 0.62f, 0.58f);
+  auto add = [&](const Eigen::Vector3f& point, const Eigen::Vector3f& normal) {
+    const auto index = static_cast<unsigned int>(draw.opaque_vertices.size() / 9);
+    draw.opaque_vertices.push_back(point.x());
+    draw.opaque_vertices.push_back(point.y());
+    draw.opaque_vertices.push_back(point.z());
+    draw.opaque_vertices.push_back(normal.x());
+    draw.opaque_vertices.push_back(normal.y());
+    draw.opaque_vertices.push_back(normal.z());
+    draw.opaque_vertices.push_back(color.x());
+    draw.opaque_vertices.push_back(color.y());
+    draw.opaque_vertices.push_back(color.z());
+    return index;
+  };
+  for (const Eigen::Vector3i& corner : mesh.triangles) {
+    const Eigen::Vector3f& a = mesh.vertices[static_cast<std::size_t>(corner.x())];
+    const Eigen::Vector3f& b = mesh.vertices[static_cast<std::size_t>(corner.y())];
+    const Eigen::Vector3f& c = mesh.vertices[static_cast<std::size_t>(corner.z())];
+    Eigen::Vector3f normal = (b - a).cross(c - a);
+    const float length = normal.norm();
+    if (length > 1.0e-12f) {
+      normal /= length;
+    } else {
+      normal = Eigen::Vector3f::UnitZ();
+    }
+    const unsigned int ia = add(a, normal);
+    const unsigned int ib = add(b, normal);
+    const unsigned int ic = add(c, normal);
+    draw.opaque_indices.push_back(ia);
+    draw.opaque_indices.push_back(ib);
+    draw.opaque_indices.push_back(ic);
+  }
+  draw.bounds_min = mesh.bounds_min;
+  draw.bounds_max = mesh.bounds_max;
+  return draw;
+}
+
 }  // namespace lidar_sim

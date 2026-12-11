@@ -15,12 +15,20 @@ void DroneSimulator::step(double t, double dt) {
   time_ = t;
   target_ = has_goal_ ? goal_ : mission_.activeWaypoint(t);
 
-  QuadrotorCommand command = controller_.compute(state_, target_);
-  if (!has_goal_ && t < config_.hover_duration) {
-    command.thrust = config_.gravity;
-    command.body_rates.setZero();
+  // The climb is take-off only. Frozen later, the attitude would let a tilted drone drift away,
+  // and a target lower than the climb altitude could never be reached sideways.
+  const double climb_altitude = config_.min_attitude_control_altitude;
+  if (has_goal_ ||
+      (t >= config_.hover_duration &&
+       (state_.position.z() >= climb_altitude || target_.position.z() < climb_altitude))) {
+    taken_off_ = true;
   }
-  if (!has_goal_ && state_.position.z() < config_.min_attitude_control_altitude) {
+
+  QuadrotorCommand command = controller_.compute(state_, target_);
+  if (!taken_off_) {
+    if (t < config_.hover_duration) {
+      command.thrust = config_.gravity;
+    }
     command.body_rates.setZero();
   }
 

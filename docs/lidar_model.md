@@ -85,6 +85,11 @@ at an optional `cut_angle`, and \(\pi\) puts that split on the back.
 
 All directions, azimuths and firing times are computed once in the constructor.
 
+A PLY mesh uses these same directions. The GPU traverses a bounding-volume hierarchy and returns one
+distance per beam. Range limits, range noise, azimuth, ring and firing time are applied on the host,
+so a mesh scan and a primitive scan share one return path. Each column is cast from its own origin
+and rotation, which is the motion skew; `disable_skew` uploads the pose at time 0 for every column.
+
 ## One revolution
 
 `scan(world, position, orientation, returns)` simulates a full revolution with the sensor frozen

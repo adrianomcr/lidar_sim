@@ -35,8 +35,8 @@ QuadrotorCommand QuadrotorController::compute(const RigidBodyState& state,
   QuadrotorCommand command;
   command.thrust =
       std::min(thrust_vector.dot(z_axis), config_.max_thrust_to_weight * config_.gravity);
-  command.body_rates =
-      config_.attitude_gain * std::sin(error_axis_angle.angle()) * error_axis_angle.axis();
+  // The angle, not its sine, which vanishes at 180 deg and would stall a turn to the opposite yaw.
+  command.body_rates = config_.attitude_gain * error_axis_angle.angle() * error_axis_angle.axis();
   command.body_rates.z() =
       std::max(-config_.max_yaw_rate, std::min(command.body_rates.z(), config_.max_yaw_rate));
   return command;

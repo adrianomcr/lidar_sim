@@ -161,14 +161,14 @@ $q_e = q^{\ast} \otimes q_r$, with axis $u$ and angle $\theta \in [0, \pi]$. The
 the drone towards the reference:
 
 ```math
-\omega = k_a\, \sin\theta\; u, \qquad
+\omega = k_a\, \theta\; u, \qquad
 \omega_z \leftarrow \mathrm{clamp}(\omega_z, -\omega_{z,\max}, \omega_{z,\max}).
 ```
 
-For small errors $\omega \approx k_a\thinspace\theta\thinspace u$, a proportional loop with a time constant of
-$1/k_a$ (0.33 s with the defaults). Writing $q_e = (\cos\frac{\theta}{2}, \sin\frac{\theta}{2} u)$
-shows that $\sin\theta\thinspace u = 2\thinspace q_{e,w}\thinspace q_{e,\text{vec}}$, the classic quaternion-error
-feedback. The yaw rate limit makes heading changes slow and smooth.
+A proportional loop on the rotation vector $\theta u$, with a time constant of $1/k_a$ (0.33 s with
+the defaults). The quaternion-error feedback $\sin\theta\thinspace u$ would vanish at
+$\theta = \pi$, so a goal yaw opposite to the heading would stall the turn. The yaw rate limit
+makes heading changes slow and smooth.
 
 The construction of $x_r$ breaks down if $f_d$ is horizontal, which would require the drone to
 climb about $g / k_v$ faster than commanded; it does not happen in normal operation.
@@ -177,16 +177,20 @@ climb about $g / k_v$ faster than commanded; it does not happen in normal operat
 
 `DroneSimulator::step(t, dt)` overrides the controller during take-off:
 
-| Condition | Command | Effect |
+| Phase | Command | Effect |
 | --- | --- | --- |
-| $t <$ `hover_duration` | $T = g$, $\omega = 0$ | Hovers at the initial position (it starts at rest) |
-| $z <$ `min_attitude_control_altitude` | $\omega = 0$ | Attitude frozen (level), so the drone climbs straight up |
-| otherwise | controller output | Waypoint tracking |
+| Hover: $t <$ `hover_duration` | $T = g$, $\omega = 0$ | Hovers at the initial position (it starts at rest) |
+| Climb: $z <$ `min_attitude_control_altitude` | $\omega = 0$ | Attitude frozen (level), so the drone climbs straight up |
+| Flight | controller output | Waypoint tracking |
 
-A goal set with `setGoal(waypoint)` skips both take-off rows: from the next step the controller
-flies to it at any time and height. `clearGoal()` hands back to the mission waypoint active at
-the current time. The goal is how the viewer knobs, the `drone_goal` topic and the RViz marker
-move the drone ([live goal](#live-goal)).
+Take-off happens once. The climb ends for good when the drone reaches
+`min_attitude_control_altitude`, so the mission can later fly lower with full attitude control.
+It is skipped when the target is below that altitude, which a vertical climb would never reach.
+
+A goal set with `setGoal(waypoint)` ends take-off: from the next step the controller flies to it
+at any time and height. `clearGoal()` hands back to the mission waypoint active at the current
+time, still in flight. The goal is how the viewer knobs, the `drone_goal` topic and the RViz
+marker move the drone ([live goal](#live-goal)).
 
 The IMU uses the specific force of the thrust, $f = R(q)\thinspace(0, 0, T)$. Drag is not included, a
 simplification kept from the original simulator.

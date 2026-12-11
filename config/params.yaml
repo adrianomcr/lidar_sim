@@ -73,7 +73,7 @@ sim_drone:
   drag_coefficient: 0.1       # linear drag per unit mass [1/s]
 
   hover_duration: 10.0        # the drone hovers in place for this long before the mission starts
-  min_attitude_control_altitude: 5.0   # below this altitude the attitude is frozen (vertical climb)
+  min_attitude_control_altitude: 5.0   # take-off climbs straight up to this altitude, once
   initial_position: [0.0, 0.0, 2.0]
   initial_rpy_deg: [0.0, 0.0, 0.0]
   lidar_mount_rpy_deg: [15.0, 15.0, 0.0]   # LiDAR orientation relative to the drone body

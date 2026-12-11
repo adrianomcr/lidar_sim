@@ -11,7 +11,9 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 
+#include "lidar_sim/gpu_mesh_scanner.h"
 #include "lidar_sim/lidar_scanner.h"
+#include "lidar_sim/triangle_mesh.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
 #include "lidar_sim/sim_config.h"
@@ -144,6 +146,26 @@ int runCheck(const std::string& world_path, const std::string& lidar_path,
       check("waypoint_time", config.drone.waypoints.front().time, again.drone.waypoints.front().time);
       check("waypoint_yaw", config.drone.waypoints.front().yaw_deg,
             again.drone.waypoints.front().yaw_deg);
+    }
+
+    if (lidar_sim::isTriangleMeshPath(world_path)) {
+      const lidar_sim::TriangleMesh triangles = lidar_sim::loadTriangleMesh(world_path);
+      std::string reason;
+      if (!lidar_sim::GpuMeshScanner::available(&reason)) {
+        std::cerr << "PLY mesh needs a GPU, and " << reason << "\n";
+        return 1;
+      }
+      lidar_sim::GpuMeshScanner gpu(triangles);
+      lidar_sim::LidarScanner scanner(config.lidar.scannerConfig(model));
+      std::vector<lidar_sim::LidarReturn> returns;
+      gpu.scan(scanner, config.lidar.initial_position, config.lidar.initialOrientation(), returns);
+      int valid = 0;
+      for (const lidar_sim::LidarReturn& hit : returns) {
+        valid += hit.valid ? 1 : 0;
+      }
+      std::cout << "mesh triangles=" << triangles.triangles.size() << " valid_points=" << valid
+                << "\n";
+      return ok ? 0 : 1;
     }
 
     const std::vector<lidar_sim::PrimitiveSpec> objects = lidar_sim::loadWorldSpec(world_path);
