@@ -15,6 +15,7 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
   qt6-base-dev libgl1-mesa-dev
 ./build.sh
 ./build/lidar_sim_viewer
+./build.sh -i   # also install ~/.local/bin/lidar_sim_viewer and a desktop entry
 ```
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
