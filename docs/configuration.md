@@ -224,14 +224,14 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `min_attitude_control_altitude` | double | 5.0 | Take-off climb: attitude frozen until this altitude [m] |
 | `initial_position` | double[3] | [0, 0, 2] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Initial drone orientation |
-| `lidar_mount_rpy_deg` | double[3] | [15, 15, 0] | LiDAR orientation relative to the drone |
+| `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the drone |
 | `controller/cruise_speed` | double | 1.6666667 | $v_{\text{cruise}}$ [m/s] |
 | `controller/distance_gain` | double | 1.0 | $k_d$ [1/m] |
 | `controller/velocity_gain` | double | 1.5 | $k_v$ [1/s] |
 | `controller/attitude_gain` | double | 3.0 | $k_a$ [1/s] |
 | `controller/max_thrust_to_weight` | double | 1.3 | $\kappa$ |
 | `controller/max_yaw_rate` | double | 0.3 | $\omega_{z,\max}$ [rad/s] |
-| `waypoints` | list | 7 waypoints | `{time, position, yaw_deg}` entries with increasing times |
+| `waypoints` | list | 6 waypoints | `{time, position, yaw_deg}` entries with increasing times |
 | `lidar_marker/scale`, `color` | double[3], double[4] | as in `sim_motion` | LiDAR marker |
 | `setpoint_marker/scale`, `color` | double[3], double[4] | [0.4, 0.4, 0.4], [1, 0, 0, 0.7] | Waypoint marker |
 

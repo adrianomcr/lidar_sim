@@ -203,13 +203,12 @@ count from the start of the node, hover included. The default mission in `config
 
 | From $t$ [s] | Position [m] | Yaw [deg] |
 | --- | --- | --- |
-| 0 | (−10, 10, 10) | −90 |
-| 22.5 | (−15, 10, 10) | 0 |
-| 37.5 | (−15, 15, 10) | 0 |
-| 52.5 | (−35, 15, 10) | 0 |
-| 67.5 | (−45, 15, 7) | 0 |
-| 82.5 | (−45, 15, 14) | 0 |
-| 97.5 | (−45, −15, 14) | 0 |
+| 10 | (0, 0, 6) | 0 |
+| 30 | (8, 5, 5) | 15 |
+| 50 | (−8, 5, 5) | 30 |
+| 70 | (−8, −5, 5) | 45 |
+| 90 | (8, −5, 5) | 60 |
+| 110 | (0, 0, 7) | 75 |
 
 ### Live goal
 
@@ -243,8 +242,7 @@ rostopic pub -1 /drone_goal geometry_msgs/PoseStamped \
 | `imu()` | IMU in the LiDAR frame; its orientation with the drone position is published on `lidar_odom_gt` |
 | `target()` | Goal, or active waypoint, shown by the `marker_setpoint` marker |
 
-With the default mount (roll 15°, pitch 15°) the LiDAR's field of view is inclined relative to
-the drone body.
+The default mount is aligned with the drone body (`lidar_mount_rpy_deg` is zero).
 
 ## Time stepping
 
