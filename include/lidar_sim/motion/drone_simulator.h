@@ -1,6 +1,7 @@
 #ifndef LIDAR_SIM_MOTION_DRONE_SIMULATOR_H
 #define LIDAR_SIM_MOTION_DRONE_SIMULATOR_H
 
+#include <random>
 #include <vector>
 
 #include <Eigen/Geometry>
@@ -28,6 +29,7 @@ class DroneSimulator {
     Eigen::Vector3d initial_position = Eigen::Vector3d::Zero();
     Eigen::Quaterniond initial_orientation = Eigen::Quaterniond::Identity();
     Eigen::Quaterniond lidar_mount = Eigen::Quaterniond::Identity();  ///< LiDAR to body.
+    ImuError imu;  ///< Bias and Gaussian noise on the gyro and the accelerometer.
     QuadrotorController::Config controller;
     std::vector<Waypoint> waypoints;
   };
@@ -49,7 +51,10 @@ class DroneSimulator {
   const Waypoint& target() const { return target_; }
 
  private:
+  void measure(const Eigen::Vector3d& specific_force_world);
+
   Config config_;
+  std::mt19937 imu_rng_;
   WaypointMission mission_;
   QuadrotorController controller_;
   RigidBodyState state_;

@@ -201,6 +201,10 @@ The sensor itself is not in this section. A key of the model file left here, suc
 | `initial_position` | double[3] | [6, 6, 1] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Constant body orientation |
 | `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the body |
+| `imu/gyro_noise_stddev` | double | 0.0 | Gaussian stddev on each gyro axis [rad/s]. 0 disables it |
+| `imu/accel_noise_stddev` | double | 0.0 | Gaussian stddev on each accelerometer axis [m/s²]. 0 disables it |
+| `imu/gyro_bias` | double[3] | [0, 0, 0] | Constant gyro bias, IMU frame [rad/s] |
+| `imu/accel_bias` | double[3] | [0, 0, 0] | Constant accelerometer bias, IMU frame [m/s²] |
 | `trajectory/center` | double[3] | [0, 0, 6] | Circle center [m] |
 | `trajectory/radius` | double | 6.0 | [m] |
 | `trajectory/linear_speed` | double | 2.4 | Tangential speed [m/s]. Angular speed is this divided by the radius |
@@ -225,6 +229,10 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `initial_position` | double[3] | [0, 0, 2] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Initial drone orientation |
 | `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the drone |
+| `imu/gyro_noise_stddev` | double | 0.0 | Gaussian stddev on each gyro axis [rad/s]. 0 disables it |
+| `imu/accel_noise_stddev` | double | 0.0 | Gaussian stddev on each accelerometer axis [m/s²]. 0 disables it |
+| `imu/gyro_bias` | double[3] | [0, 0, 0] | Constant gyro bias, IMU frame [rad/s] |
+| `imu/accel_bias` | double[3] | [0, 0, 0] | Constant accelerometer bias, IMU frame [m/s²] |
 | `controller/cruise_speed` | double | 1.6666667 | $v_{\text{cruise}}$ [m/s] |
 | `controller/distance_gain` | double | 1.0 | $k_d$ [1/m] |
 | `controller/velocity_gain` | double | 1.5 | $k_v$ [1/s] |

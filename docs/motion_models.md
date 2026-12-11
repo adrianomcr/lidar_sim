@@ -33,8 +33,8 @@ default 120 Hz for the smooth motions simulated here.
 
 ## IMU model
 
-`measureImu(body, f, q_m)` models an ideal IMU (no noise, no bias) at the body origin, mounted with
-the rotation $q_m$ (IMU to body). Given the specific force $f$ in the world frame
+`measureImu(body, f, q_m)` models an IMU at the body origin, mounted with the rotation $q_m$
+(IMU to body). Given the specific force $f$ in the world frame
 ([Conventions](conventions.md#angular-velocity-and-acceleration)):
 
 ```math
@@ -43,9 +43,25 @@ q_{\text{imu}} = q \otimes q_m, \qquad
 f_{\text{imu}} = R(q_{\text{imu}})^\top f.
 ```
 
+The published samples then add a constant bias and, when the standard deviation is positive,
+independent Gaussian noise on each axis. Both are expressed in the IMU frame:
+
+```math
+\omega_{\text{meas}} = \omega_{\text{imu}} + b_g + n_g, \qquad
+n_g \sim \mathcal N(0, \sigma_g^2 I), \qquad
+f_{\text{meas}} = f_{\text{imu}} + b_a + n_a, \qquad
+n_a \sim \mathcal N(0, \sigma_a^2 I).
+```
+
+$\sigma_g$ is `imu/gyro_noise_stddev` [rad/s], $\sigma_a$ is `imu/accel_noise_stddev` [m/s²], and
+$b_g$, $b_a$ are `imu/gyro_bias` and `imu/accel_bias`. A standard deviation of zero, or a missing
+`imu` block, leaves that channel ideal. The noise is drawn again at every step and is not fed back
+into the motion. $q_{\text{imu}}$ is not noised.
+
 The LiDAR and the IMU share the mount, so $q_{\text{imu}}$ is also the LiDAR orientation
 published on `lidar_odom_gt`. The simulators measure the IMU after integrating, so the reading
-combines the new orientation with the rates and forces applied during the step.
+combines the new orientation with the rates and forces applied during the step. The static pose
+publishes the ideal specific force of gravity, without this noise or bias.
 
 ## Circle: `MotionSimulator`
 

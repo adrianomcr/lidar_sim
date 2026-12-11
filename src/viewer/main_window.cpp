@@ -387,6 +387,7 @@ void MainWindow::buildUi() {
             " deg");
   addVector(circle_form, "LiDAR mount rpy", motion_mount_roll_, motion_mount_pitch_,
             motion_mount_yaw_, -360.0, 360.0, " deg");
+  addImu(circle_form, motion_imu_);
   addVector(circle_form, "Circle center", circle_x_, circle_y_, circle_z_, -10000.0, 10000.0, " m");
   circle_radius_ = addDouble(circle_form, "Radius", 0.0, 10000.0, " m");
   circle_linear_speed_ = addDouble(circle_form, "Linear speed", -500.0, 500.0, " m/s");
@@ -421,6 +422,7 @@ void MainWindow::buildUi() {
             " deg");
   addVector(drone_form, "LiDAR mount rpy", drone_mount_roll_, drone_mount_pitch_, drone_mount_yaw_,
             -360.0, 360.0, " deg");
+  addImu(drone_form, drone_imu_);
   cruise_speed_ = addDouble(drone_form, "Cruise speed", 0.0, 100.0, " m/s");
   distance_gain_ = addDouble(drone_form, "Distance gain", 0.0, 100.0, " 1/m");
   drone_velocity_gain_ = addDouble(drone_form, "Velocity gain", 0.0, 100.0, " 1/s");
@@ -590,6 +592,30 @@ void MainWindow::addVector(QFormLayout* form, const QString& label, QDoubleSpinB
   }
   // Three boxes share the row, so the unit goes in the label once.
   form->addRow(unit.isEmpty() ? label : label + " [" + unit + "]", row);
+}
+
+void MainWindow::addImu(QFormLayout* form, ImuForm& imu) {
+  imu.gyro_noise = addDouble(form, "Gyro noise", 0.0, 50.0, " rad/s");
+  imu.gyro_noise->setSingleStep(0.001);
+  imu.gyro_noise->setToolTip(
+      "Standard deviation of the Gaussian noise on each gyro axis. 0 turns it off.");
+  imu.accel_noise = addDouble(form, "Accel noise", 0.0, 100.0, " m/s²");
+  imu.accel_noise->setSingleStep(0.001);
+  imu.accel_noise->setToolTip(
+      "Standard deviation of the Gaussian noise on each accelerometer axis. 0 turns it off.");
+  addVector(form, "Gyro bias", imu.gyro_bias[0], imu.gyro_bias[1], imu.gyro_bias[2], -50.0, 50.0,
+            " rad/s");
+  addVector(form, "Accel bias", imu.accel_bias[0], imu.accel_bias[1], imu.accel_bias[2], -100.0,
+            100.0, " m/s²");
+  const QString bias_tip = "Constant bias in the IMU frame, added to every sample.";
+  for (QDoubleSpinBox* box : imu.gyro_bias) {
+    box->setSingleStep(0.01);
+    box->setToolTip(box->toolTip() + ". " + bias_tip);
+  }
+  for (QDoubleSpinBox* box : imu.accel_bias) {
+    box->setSingleStep(0.01);
+    box->setToolTip(box->toolTip() + ". " + bias_tip);
+  }
 }
 
 QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
@@ -882,6 +908,12 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set3(circle_normal_x_, circle_normal_y_, circle_normal_z_, config.motion.trajectory_normal);
   set(position_gain_, config.motion.position_gain);
   set(velocity_gain_, config.motion.velocity_gain);
+  set(motion_imu_.gyro_noise, config.motion.imu.gyro_noise_stddev);
+  set(motion_imu_.accel_noise, config.motion.imu.accel_noise_stddev);
+  set3(motion_imu_.gyro_bias[0], motion_imu_.gyro_bias[1], motion_imu_.gyro_bias[2],
+       config.motion.imu.gyro_bias);
+  set3(motion_imu_.accel_bias[0], motion_imu_.accel_bias[1], motion_imu_.accel_bias[2],
+       config.motion.imu.accel_bias);
 
   set(drone_rate_, config.drone.update_rate);
   set(drone_gravity_, config.drone.gravity);
@@ -897,6 +929,12 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(attitude_gain_, config.drone.attitude_gain);
   set(max_thrust_, config.drone.max_thrust_to_weight);
   set(max_yaw_rate_, config.drone.max_yaw_rate);
+  set(drone_imu_.gyro_noise, config.drone.imu.gyro_noise_stddev);
+  set(drone_imu_.accel_noise, config.drone.imu.accel_noise_stddev);
+  set3(drone_imu_.gyro_bias[0], drone_imu_.gyro_bias[1], drone_imu_.gyro_bias[2],
+       config.drone.imu.gyro_bias);
+  set3(drone_imu_.accel_bias[0], drone_imu_.accel_bias[1], drone_imu_.accel_bias[2],
+       config.drone.imu.accel_bias);
   setWaypoints(config.drone.waypoints);
 
   filling_form_ = false;
@@ -970,6 +1008,12 @@ SimulationConfig MainWindow::readForm() const {
   config.motion.trajectory_normal = vec3(circle_normal_x_, circle_normal_y_, circle_normal_z_);
   config.motion.position_gain = position_gain_->value();
   config.motion.velocity_gain = velocity_gain_->value();
+  config.motion.imu.gyro_noise_stddev = motion_imu_.gyro_noise->value();
+  config.motion.imu.accel_noise_stddev = motion_imu_.accel_noise->value();
+  config.motion.imu.gyro_bias =
+      vec3(motion_imu_.gyro_bias[0], motion_imu_.gyro_bias[1], motion_imu_.gyro_bias[2]);
+  config.motion.imu.accel_bias =
+      vec3(motion_imu_.accel_bias[0], motion_imu_.accel_bias[1], motion_imu_.accel_bias[2]);
 
   config.drone.update_rate = drone_rate_->value();
   config.drone.gravity = drone_gravity_->value();
@@ -985,6 +1029,12 @@ SimulationConfig MainWindow::readForm() const {
   config.drone.attitude_gain = attitude_gain_->value();
   config.drone.max_thrust_to_weight = max_thrust_->value();
   config.drone.max_yaw_rate = max_yaw_rate_->value();
+  config.drone.imu.gyro_noise_stddev = drone_imu_.gyro_noise->value();
+  config.drone.imu.accel_noise_stddev = drone_imu_.accel_noise->value();
+  config.drone.imu.gyro_bias =
+      vec3(drone_imu_.gyro_bias[0], drone_imu_.gyro_bias[1], drone_imu_.gyro_bias[2]);
+  config.drone.imu.accel_bias =
+      vec3(drone_imu_.accel_bias[0], drone_imu_.accel_bias[1], drone_imu_.accel_bias[2]);
 
   config.drone.waypoints.clear();
   for (int row = 0; row < waypoints_->rowCount(); ++row) {

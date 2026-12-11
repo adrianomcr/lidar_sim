@@ -160,6 +160,15 @@ sensor_msgs::Imu toImuMsg(const ImuMeasurement& imu, const std::string& frame_id
   msg.orientation = toQuaternionMsg(imu.orientation);
   msg.angular_velocity = toVector3Msg(imu.angular_velocity);
   msg.linear_acceleration = toVector3Msg(imu.linear_acceleration);
+  // Orientation is ground truth. The rate and specific-force diagonals are the noise variances.
+  const double gyro_variance = imu.gyro_noise_stddev * imu.gyro_noise_stddev;
+  const double accel_variance = imu.accel_noise_stddev * imu.accel_noise_stddev;
+  msg.angular_velocity_covariance[0] = gyro_variance;
+  msg.angular_velocity_covariance[4] = gyro_variance;
+  msg.angular_velocity_covariance[8] = gyro_variance;
+  msg.linear_acceleration_covariance[0] = accel_variance;
+  msg.linear_acceleration_covariance[4] = accel_variance;
+  msg.linear_acceleration_covariance[8] = accel_variance;
   return msg;
 }
 

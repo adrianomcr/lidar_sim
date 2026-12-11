@@ -3,10 +3,10 @@
 namespace lidar_sim {
 
 MotionSimulator::MotionSimulator(const Config& config)
-    : config_(config), trajectory_(config.trajectory) {
+    : config_(config), imu_rng_(std::random_device{}()), trajectory_(config.trajectory) {
   state_.position = config_.initial_position;
   state_.orientation = config_.initial_orientation.normalized();
-  imu_ = measureImu(state_, Eigen::Vector3d(0.0, 0.0, config_.gravity), config_.lidar_mount);
+  measure(Eigen::Vector3d(0.0, 0.0, config_.gravity));
 }
 
 void MotionSimulator::step(double t, double dt) {
@@ -22,7 +22,12 @@ void MotionSimulator::step(double t, double dt) {
 
   // The IMU feels the commanded acceleration plus the reaction to gravity.
   const Eigen::Vector3d specific_force = acceleration + Eigen::Vector3d(0.0, 0.0, config_.gravity);
-  imu_ = measureImu(state_, specific_force, config_.lidar_mount);
+  measure(specific_force);
+}
+
+void MotionSimulator::measure(const Eigen::Vector3d& specific_force_world) {
+  imu_ = measureImu(state_, specific_force_world, config_.lidar_mount);
+  corruptImu(imu_, config_.imu, imu_rng_);
 }
 
 }  // namespace lidar_sim

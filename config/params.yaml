@@ -45,6 +45,14 @@ sim_motion:
   initial_rpy_deg: [0.0, 0.0, 0.0]
   lidar_mount_rpy_deg: [0.0, 0.0, 0.0]
 
+  # IMU in the LiDAR frame. Noise is an independent Gaussian on each axis; 0 disables it.
+  # Bias is constant. The orientation published with the IMU stays ground truth.
+  imu:
+    gyro_noise_stddev: 0.0    # [rad/s]
+    accel_noise_stddev: 0.0   # [m/s^2]
+    gyro_bias: [0.0, 0.0, 0.0]
+    accel_bias: [0.0, 0.0, 0.0]
+
   # Circle in the plane through `center` with this normal. [0, 0, 1] is parallel to xy.
   # Angular speed [rad/s] = linear_speed / radius, right-handed about the normal.
   # The default normal is +z, so this circle is horizontal, at height z = 6.
@@ -77,6 +85,14 @@ sim_drone:
   initial_position: [0.0, 0.0, 2.0]
   initial_rpy_deg: [0.0, 0.0, 0.0]
   lidar_mount_rpy_deg: [0.0, 0.0, 0.0]   # LiDAR orientation relative to the drone body
+
+  # IMU in the LiDAR frame. Noise is an independent Gaussian on each axis; 0 disables it.
+  # Bias is constant. The orientation published with the IMU stays ground truth.
+  imu:
+    gyro_noise_stddev: 0.0    # [rad/s]
+    accel_noise_stddev: 0.0   # [m/s^2]
+    gyro_bias: [0.0, 0.0, 0.0]
+    accel_bias: [0.0, 0.0, 0.0]
 
   # Speed command towards the waypoint: cruise_speed * (2 / pi) * atan(distance_gain * distance)
   controller:

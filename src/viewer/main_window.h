@@ -60,6 +60,13 @@ class MainWindow : public QMainWindow {
                    const QString& suffix);
   void addVector(QFormLayout* form, const QString& label, QDoubleSpinBox*& x, QDoubleSpinBox*& y,
                  QDoubleSpinBox*& z, double minimum, double maximum, const QString& suffix);
+  struct ImuForm {
+    QDoubleSpinBox* gyro_noise = nullptr;
+    QDoubleSpinBox* accel_noise = nullptr;
+    QDoubleSpinBox* gyro_bias[3] = {};
+    QDoubleSpinBox* accel_bias[3] = {};
+  };
+  void addImu(QFormLayout* form, ImuForm& imu);
   void browseWorld();
   void browseLidar();
   void browseParams();
@@ -161,6 +168,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* circle_normal_z_ = nullptr;
   QDoubleSpinBox* position_gain_ = nullptr;
   QDoubleSpinBox* velocity_gain_ = nullptr;
+  ImuForm motion_imu_;
 
   QDoubleSpinBox* drone_rate_ = nullptr;
   QDoubleSpinBox* drone_gravity_ = nullptr;
@@ -182,6 +190,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* attitude_gain_ = nullptr;
   QDoubleSpinBox* max_thrust_ = nullptr;
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
+  ImuForm drone_imu_;
 
   QCheckBox* goal_enabled_ = nullptr;
   QDoubleSpinBox* goal_position_[3] = {};
