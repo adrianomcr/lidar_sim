@@ -26,6 +26,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSlider;
+class QToolButton;
 class QSpinBox;
 class QTableWidget;
 class QTimer;
@@ -95,6 +96,8 @@ class MainWindow : public QMainWindow {
   void frameView();
   void onTick();
   void markDirty();
+  /// An asterisk on Apply while the form differs from the running view.
+  void showApplyPending(bool pending);
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
@@ -117,9 +120,9 @@ class MainWindow : public QMainWindow {
   QComboBox* lidar_model_ = nullptr;  ///< Item data is the model file path.
   QLineEdit* params_path_ = nullptr;
   QComboBox* motion_mode_ = nullptr;
-  QPushButton* apply_button_ = nullptr;
-  QPushButton* play_button_ = nullptr;
-  QPushButton* pause_button_ = nullptr;
+  QToolButton* apply_button_ = nullptr;
+  QToolButton* play_button_ = nullptr;
+  QToolButton* pause_button_ = nullptr;
   QComboBox* speed_ = nullptr;
   QSlider* point_size_ = nullptr;
   QDoubleSpinBox* point_decay_ = nullptr;

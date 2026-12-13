@@ -107,7 +107,7 @@ and range noise are the same as for a YAML world ([one revolution](lidar_model.m
 The device returns a distance per beam; the host turns that into the usual `LidarReturn`. YAML
 worlds stay on the CPU.
 
-The viewer and `sim_lidar` choose from the file extension. Browse in the viewer accepts both, and
+The viewer and `sim_lidar` choose from the file extension. Browse on the world path accepts both, and
 the launch argument `world` can be a PLY path. This needs a binary built with the CUDA toolkit
 (`nvcc` on the PATH at configure time). Without it, opening a PLY reports that the build has no
 CUDA. The Docker image does not install the toolkit, so a PLY scan is a host build.
@@ -268,24 +268,21 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 
 | Control | What it does |
 | --- | --- |
-| World / Params | Paths of the scene and the parameter file. Browse accepts a YAML world or a PLY mesh |
-| LiDAR | Model files of the folder of the current model (`config/lidars/` by default). Picking one loads it; Browse opens a model from anywhere |
-| Reload World / LiDAR / Params | Read the file again, dropping edits made in the form |
-| LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |
-| Save model as | Write the model fields to a new file in `config/lidars/` format. The file then appears in the LiDAR list |
-| LiDAR (settings) | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
+| File → Open world / Open parameters | Pick the scene (YAML world or PLY mesh) or the parameter file |
+| Scene | World and parameter paths, with Browse, and the LiDAR model list. Picking a model loads it |
+| LiDAR → Open model | Pick a model file from anywhere and add it to the list |
+| LiDAR → Edit model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes. Save model as writes a new file and selects it |
+| LiDAR → Sensor settings | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
 | ROS | catkin build only. "Publish on ROS" makes the viewer the node `lidar_sim_viewer` ([topics](ros_interface.md#publishing-from-the-viewer)) |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Goal | Drone mode: when checked, the X, Y, Z sliders and the yaw dial move the drone target live, instead of the waypoints ([live goal](motion_models.md#live-goal)) |
 | Waypoints | Drone mission. Times must increase |
-| Apply | Rebuild the scanner and the motion model from the form. The file is not written |
-| Save | Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
-| Play / Pause / Reset | Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0` |
-| Speed | 0.5x to 20x. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
-| Decay | How long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
-| Point size | Slider beside Decay |
-| World, Points, Sensor, Path, Wire | Toggle the mesh, the cloud, the sensor axes, the trajectory and a wireframe |
-| Left drag / right drag / wheel | Orbit, pan, zoom. `F` frames the scene |
+| Apply | Icon. Rebuild the scanner and the motion model from the form. The file is not written. An asterisk means the form has edits |
+| Save | Icon. Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
+| Play / Pause / Reset / Fit | Icons. Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0`. Fit frames the scene (`F`) |
+| Speed | 0.5x to 20x, on the toolbar. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
+| View | World, Points, Sensor, Path, and Wireframe, plus the point size and Decay. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
+| Left drag / right drag / wheel | Orbit, pan, zoom |
 
 Returns are colored by world-frame height: blue at the lowest height seen since Apply, red at the
 highest. Mesh colors are display-only, chosen in `src/viewer/scene_mesh.cpp`. Planes are gray, or

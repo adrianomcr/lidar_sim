@@ -21,9 +21,15 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QAction>
+#include <QDialog>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QToolButton>
+#include <QWidgetAction>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -181,27 +187,27 @@ void MainWindow::buildUi() {
 
   auto* toolbar = addToolBar("Simulation");
   toolbar->setMovable(false);
-  apply_button_ = new QPushButton("Apply", this);
-  auto* save_button = new QPushButton("Save", this);
-  play_button_ = new QPushButton("Play", this);
-  pause_button_ = new QPushButton("Pause", this);
-  auto* reset_button = new QPushButton("Reset", this);
-  auto* fit_button = new QPushButton("Fit", this);
-  pause_button_->setEnabled(false);
-  apply_button_->setToolTip("Send the form to the running view");
-  save_button->setToolTip(
-      "Write the form to the parameter file, then apply it. The LiDAR model is saved with "
-      "Save model as");
-  play_button_->setToolTip("Play the circle or the drone mission (Space in the 3D view)");
-  reset_button->setToolTip("Restart the running simulation at t = 0");
-  fit_button->setToolTip("Frame the scene (F)");
-  toolbar->addWidget(apply_button_);
-  toolbar->addWidget(save_button);
+  toolbar->setIconSize(QSize(18, 18));
+  auto iconButton = [&](QStyle::StandardPixmap icon, const QString& tip) {
+    auto* button = new QToolButton(toolbar);
+    button->setIcon(style()->standardIcon(icon));
+    button->setToolTip(tip);
+    button->setAutoRaise(true);
+    toolbar->addWidget(button);
+    return button;
+  };
+  apply_button_ = iconButton(QStyle::SP_DialogApplyButton, "Send the form to the running view");
+  auto* save_button =
+      iconButton(QStyle::SP_DialogSaveButton,
+                 "Write the form to the parameter file, then apply it. The LiDAR model is saved "
+                 "from LiDAR → Edit model");
   toolbar->addSeparator();
-  toolbar->addWidget(play_button_);
-  toolbar->addWidget(pause_button_);
-  toolbar->addWidget(reset_button);
-  toolbar->addWidget(fit_button);
+  play_button_ = iconButton(QStyle::SP_MediaPlay,
+                            "Play the circle or the drone mission (Space in the 3D view)");
+  pause_button_ = iconButton(QStyle::SP_MediaPause, "Pause");
+  pause_button_->setEnabled(false);
+  auto* reset_button = iconButton(QStyle::SP_BrowserReload, "Restart the running simulation at t = 0");
+  auto* fit_button = iconButton(QStyle::SP_TitleBarMaxButton, "Frame the scene (F)");
   toolbar->addSeparator();
 
   speed_ = new QComboBox(toolbar);
@@ -212,53 +218,56 @@ void MainWindow::buildUi() {
   speed_->setToolTip("Playback speed");
   toolbar->addWidget(speed_);
 
-  auto addToggle = [&](const QString& text, bool checked, auto slot) {
-    auto* box = new QCheckBox(text, toolbar);
-    box->setChecked(checked);
-    QObject::connect(box, &QCheckBox::toggled, this, slot);
-    toolbar->addWidget(box);
-  };
-  addToggle("World", true, [this](bool on) { view_->setShowWorld(on); });
-  addToggle("Points", true, [this](bool on) { view_->setShowPoints(on); });
-  addToggle("Sensor", true, [this](bool on) { view_->setShowSensor(on); });
-  addToggle("Path", true, [this](bool on) { view_->setShowPath(on); });
-  addToggle("Wire", false, [this](bool on) { view_->setWireframe(on); });
+  auto* file_menu = menuBar()->addMenu("File");
+  file_menu->addAction("Open world...", this, [this] { browseWorld(); });
+  file_menu->addAction("Open parameters...", this, [this] { browseParams(); });
+  file_menu->addAction("Save", this, [this] { saveParams(); });
+  file_menu->addSeparator();
+  file_menu->addAction("Quit", this, [this] { close(); });
 
-  point_size_ = new QSlider(Qt::Horizontal, toolbar);
+  auto* view_menu = menuBar()->addMenu("View");
+  auto addView = [&](const QString& text, bool checked, auto slot) {
+    auto* action = view_menu->addAction(text);
+    action->setCheckable(true);
+    action->setChecked(checked);
+    QObject::connect(action, &QAction::toggled, this, slot);
+  };
+  addView("World", true, [this](bool on) { view_->setShowWorld(on); });
+  addView("Points", true, [this](bool on) { view_->setShowPoints(on); });
+  addView("Sensor", true, [this](bool on) { view_->setShowSensor(on); });
+  addView("Path", true, [this](bool on) { view_->setShowPath(on); });
+  addView("Wireframe", false, [this](bool on) { view_->setWireframe(on); });
+  view_menu->addSeparator();
+
+  point_size_ = new QSlider(Qt::Horizontal);
   point_size_->setRange(1, 12);
   point_size_->setValue(3);
-  point_size_->setFixedWidth(90);
+  point_size_->setMinimumWidth(120);
   point_size_->setToolTip("Point size");
-  toolbar->addWidget(point_size_);
-
-  point_decay_ = new DoubleBox(toolbar);
+  point_decay_ = new DoubleBox;
   point_decay_->setRange(0.0, 600.0);
   point_decay_->setDecimals(2);
   point_decay_->setSingleStep(0.5);
   point_decay_->setValue(0.0);
   point_decay_->setSuffix(" s");
   point_decay_->setSpecialValueText("latest");
-  point_decay_->setFixedWidth(88);
   point_decay_->setToolTip(
       "How long returns stay on screen, in simulation seconds. 0 (latest) keeps only the newest "
       "scan. Older points fade, then disappear. Pause freezes the cloud.");
-  auto* decay_label = new QLabel("Decay", toolbar);
-  decay_label->setToolTip(point_decay_->toolTip());
-  toolbar->addWidget(decay_label);
-  toolbar->addWidget(point_decay_);
+  auto* view_controls = new QWidget;
+  auto* view_form = new QFormLayout(view_controls);
+  view_form->setContentsMargins(8, 4, 8, 4);
+  view_form->addRow("Point size", point_size_);
+  view_form->addRow("Decay", point_decay_);
+  auto* view_action = new QWidgetAction(view_menu);
+  view_action->setDefaultWidget(view_controls);
+  view_menu->addAction(view_action);
 
   auto* panel = new QWidget(this);
   auto* panel_layout = new QVBoxLayout(panel);
   panel_layout->setContentsMargins(8, 8, 8, 8);
-  auto* intro = new QLabel(
-      "A YAML world is ray-cast on the CPU, a PLY mesh on the GPU. Large planes are drawn "
-      "translucent so a closed scene stays visible.",
-      panel);
-  intro->setWordWrap(true);
-  intro->setForegroundRole(QPalette::PlaceholderText);
-  panel_layout->addWidget(intro);
 
-  auto* files = new QGroupBox("Files", panel);
+  auto* files = new QGroupBox("Scene", panel);
   auto* files_form = makeForm(files);
   // A field and its Browse button. The field takes the room left, so the button stays visible.
   auto fileRow = [&](const QString& label, QWidget* field, const QString& tip, auto on_browse) {
@@ -280,34 +289,22 @@ void MainWindow::buildUi() {
   world_path_ = new QLineEdit(files);
   fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY triangle mesh (GPU)",
           [this] { browseWorld(); });
-  lidar_model_ = new QComboBox(files);
-  lidar_model_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  lidar_model_->setMinimumContentsLength(8);
-  fileRow("LiDAR", lidar_model_, "LiDAR model file", [this] { browseLidar(); });
-  QObject::connect(lidar_model_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                   [this](int) { loadLidar(); });
   params_path_ = new QLineEdit(files);
   fileRow("Params", params_path_, "Parameter file, as loaded by the launch file",
           [this] { browseParams(); });
-  auto* reload_row = new QWidget(files);
-  auto* reload_layout = new QHBoxLayout(reload_row);
-  reload_layout->setContentsMargins(0, 0, 0, 0);
-  reload_layout->setSpacing(4);
-  auto* reload_world = new QPushButton("World", reload_row);
-  auto* reload_lidar = new QPushButton("LiDAR", reload_row);
-  auto* reload_params = new QPushButton("Params", reload_row);
-  reload_world->setToolTip("Read the YAML world or the PLY mesh again");
-  reload_lidar->setToolTip("Read the LiDAR model file again");
-  reload_params->setToolTip("Read the parameter file again");
-  for (QPushButton* button : {reload_world, reload_lidar, reload_params}) {
-    button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + 16);
-    reload_layout->addWidget(button, 1);
-  }
-  files_form->addRow("Reload", reload_row);
+  lidar_model_ = new QComboBox(files);
+  lidar_model_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  lidar_model_->setMinimumContentsLength(8);
+  lidar_model_->setToolTip("LiDAR model. LiDAR → Open model picks a file from anywhere.");
+  files_form->addRow("LiDAR", lidar_model_);
+  QObject::connect(lidar_model_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                   [this](int) { loadLidar(); });
   panel_layout->addWidget(files);
 
-  auto* model_box = new QGroupBox("LiDAR model", panel);
+  auto* model_dialog = new QDialog(this);
+  model_dialog->setWindowTitle("LiDAR model");
+  auto* model_layout = new QVBoxLayout(model_dialog);
+  auto* model_box = new QGroupBox("LiDAR model", model_dialog);
   auto* model_form = makeForm(model_box);
   scan_rate_ = addDouble(model_form, "Scan rate", 0.1, 100.0, " Hz");
   azimuth_steps_ = addInt(model_form, "Azimuth steps", 1, 20000, "");
@@ -333,9 +330,15 @@ void MainWindow::buildUi() {
   save_model->setToolTip("Write these fields to a new LiDAR model file and select it");
   model_form->addRow(save_model);
   QObject::connect(save_model, &QPushButton::clicked, this, [this] { saveLidarAs(); });
-  panel_layout->addWidget(model_box);
+  model_layout->addWidget(model_box);
+  auto* model_close = new QPushButton("Close", model_dialog);
+  QObject::connect(model_close, &QPushButton::clicked, model_dialog, &QDialog::hide);
+  model_layout->addWidget(model_close);
 
-  auto* lidar_box = new QGroupBox("LiDAR", panel);
+  auto* settings_dialog = new QDialog(this);
+  settings_dialog->setWindowTitle("Sensor settings");
+  auto* settings_layout = new QVBoxLayout(settings_dialog);
+  auto* lidar_box = new QGroupBox("Sensor", settings_dialog);
   auto* lidar_form = makeForm(lidar_box);
   disable_skew_ = new QCheckBox("Disable skew", lidar_box);
   disable_skew_->setToolTip(
@@ -348,7 +351,22 @@ void MainWindow::buildUi() {
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
   addVector(lidar_form, "Initial rpy", lidar_roll_, lidar_pitch_, lidar_yaw_, -360.0, 360.0,
             " deg");
-  panel_layout->addWidget(lidar_box);
+  settings_layout->addWidget(lidar_box);
+  auto* settings_close = new QPushButton("Close", settings_dialog);
+  QObject::connect(settings_close, &QPushButton::clicked, settings_dialog, &QDialog::hide);
+  settings_layout->addWidget(settings_close);
+
+  auto* lidar_menu = menuBar()->addMenu("LiDAR");
+  lidar_menu->addAction("Open model...", this, [this] { browseLidar(); });
+  lidar_menu->addAction("Edit model...", this, [model_dialog] {
+    model_dialog->show();
+    model_dialog->raise();
+  });
+  lidar_menu->addAction("Sensor settings...", this, [settings_dialog] {
+    settings_dialog->show();
+    settings_dialog->raise();
+  });
+
   if (rosAvailable()) {
     panel_layout->addWidget(buildRosBox(panel));
   }
@@ -365,8 +383,8 @@ void MainWindow::buildUi() {
 
   auto* stack = new QStackedWidget(panel);
   auto* static_page = new QLabel(
-      "The sensor stays at the LiDAR initial pose above; Play repeats the scan. Circle and Drone "
-      "use their own initial pose and move the sensor when you press Play.",
+      "The sensor stays at the pose in LiDAR → Sensor settings. Play repeats the scan. Circle and "
+      "Drone use their own initial pose and move the sensor when you press Play.",
       stack);
   static_page->setWordWrap(true);
   static_page->setAlignment(Qt::AlignTop);
@@ -475,21 +493,18 @@ void MainWindow::buildUi() {
   splitter->setSizes({std::max(panel->sizeHint().width() + scrollbar, 400), 900});
   setCentralWidget(splitter);
 
-  QObject::connect(apply_button_, &QPushButton::clicked, this, [this] {
+  QObject::connect(apply_button_, &QToolButton::clicked, this, [this] {
     try {
       applyScene(world_, mesh_);
     } catch (const std::exception& error) {
       showError(this, error);
     }
   });
-  QObject::connect(save_button, &QPushButton::clicked, this, [this] { saveParams(); });
-  QObject::connect(play_button_, &QPushButton::clicked, this, [this] { play(); });
-  QObject::connect(pause_button_, &QPushButton::clicked, this, [this] { pause(); });
-  QObject::connect(reset_button, &QPushButton::clicked, this, [this] { session_.resetTime(); });
-  QObject::connect(fit_button, &QPushButton::clicked, this, [this] { frameView(); });
-  QObject::connect(reload_world, &QPushButton::clicked, this, [this] { reloadWorld(); });
-  QObject::connect(reload_lidar, &QPushButton::clicked, this, [this] { loadLidar(); });
-  QObject::connect(reload_params, &QPushButton::clicked, this, [this] { loadParams(); });
+  QObject::connect(save_button, &QToolButton::clicked, this, [this] { saveParams(); });
+  QObject::connect(play_button_, &QToolButton::clicked, this, [this] { play(); });
+  QObject::connect(pause_button_, &QToolButton::clicked, this, [this] { pause(); });
+  QObject::connect(reset_button, &QToolButton::clicked, this, [this] { session_.resetTime(); });
+  QObject::connect(fit_button, &QToolButton::clicked, this, [this] { frameView(); });
   QObject::connect(speed_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
     session_.setSpeed(speed_->currentData().toDouble());
   });
@@ -853,14 +868,21 @@ void MainWindow::setMotionMode(MotionMode mode) {
   }
 }
 
+void MainWindow::showApplyPending(bool pending) {
+  if (apply_button_ == nullptr) {
+    return;
+  }
+  apply_button_->setToolButtonStyle(pending ? Qt::ToolButtonTextBesideIcon
+                                            : Qt::ToolButtonIconOnly);
+  apply_button_->setText(pending ? "*" : QString());
+}
+
 void MainWindow::markDirty() {
   if (filling_form_) {
     return;
   }
   dirty_ = true;
-  if (apply_button_ != nullptr) {
-    apply_button_->setText("Apply*");
-  }
+  showApplyPending(true);
 }
 
 MotionMode MainWindow::currentMode() const {
@@ -939,9 +961,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
 
   filling_form_ = false;
   dirty_ = false;
-  if (apply_button_ != nullptr) {
-    apply_button_->setText("Apply");
-  }
+  showApplyPending(false);
 }
 
 void MainWindow::fillModel(const LidarModel& model) {
@@ -1113,9 +1133,7 @@ void MainWindow::applyScene(const std::shared_ptr<const World>& world,
   last_error_.clear();
   point_revision_ = 0;
   line_revision_ = 0;
-  if (apply_button_ != nullptr) {
-    apply_button_->setText("Apply");
-  }
+  showApplyPending(false);
   if (was_playing && mode != MotionMode::Static) {
     session_.setPlaying(true);
   }
