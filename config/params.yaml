@@ -26,7 +26,7 @@ sim_lidar:
   # When true, every beam is cast from the pose at the start of the revolution. The node still
   # waits until the scan period ends before casting.
   disable_skew: false
-  intensity: 60.0             # intensity reported for every return
+  intensity: 60.0             # constant intensity, used only when the model has no signal or reflectivity
   num_threads: 8
 
   # Sensor pose used until the first message arrives on lidar_odom_gt.

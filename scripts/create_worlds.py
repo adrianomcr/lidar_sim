@@ -32,6 +32,7 @@ HEADER = """\
 #
 # `plane_constraints` cut away part of a primitive: a surface point p, expressed in the
 # primitive's local frame, is kept only if normal . (p - point) > 0 for every constraint.
+# `reflectivity` is optional. 1 is a 100% Lambertian target; above 1 is a retroreflector.
 """
 
 VERTICAL = math.pi / 2
@@ -64,24 +65,29 @@ class WorldBuilder:
     def __init__(self):
         self.objects = []
 
-    def add_plane(self, center, angles, plane_constraints=(), description=''):
-        self._add('plane', description, plane_constraints, center=center, angles=angles)
+    def add_plane(self, center, angles, plane_constraints=(), description='', reflectivity=None):
+        self._add('plane', description, plane_constraints, reflectivity,
+                  center=center, angles=angles)
 
-    def add_sphere(self, center, radius, plane_constraints=(), description=''):
-        self._add('sphere', description, plane_constraints, center=center, radius=radius)
+    def add_sphere(self, center, radius, plane_constraints=(), description='', reflectivity=None):
+        self._add('sphere', description, plane_constraints, reflectivity,
+                  center=center, radius=radius)
 
-    def add_cylinder(self, center, angles, radius, plane_constraints=(), description=''):
-        self._add('cylinder', description, plane_constraints,
+    def add_cylinder(self, center, angles, radius, plane_constraints=(), description='',
+                     reflectivity=None):
+        self._add('cylinder', description, plane_constraints, reflectivity,
                   center=center, angles=angles, radius=radius)
 
-    def add_cone(self, center, angles, slope, plane_constraints=(), description=''):
-        self._add('cone', description, plane_constraints,
+    def add_cone(self, center, angles, slope, plane_constraints=(), description='',
+                 reflectivity=None):
+        self._add('cone', description, plane_constraints, reflectivity,
                   center=center, angles=angles, slope=slope)
 
-    def add_ellipsoid(self, center, size, angles=(0, 0, 0), plane_constraints=(), description=''):
+    def add_ellipsoid(self, center, size, angles=(0, 0, 0), plane_constraints=(), description='',
+                      reflectivity=None):
         if len(size) != 3:
             raise ValueError(f'Ellipsoid "{description}" needs 3 semi-axes, got {size}')
-        self._add('ellipsoid', description, plane_constraints,
+        self._add('ellipsoid', description, plane_constraints, reflectivity,
                   center=center, size=size, angles=angles)
 
     def save(self, path, title='World simulated by sim_lidar.'):
@@ -90,10 +96,12 @@ class WorldBuilder:
             yaml.safe_dump({'objects': self.objects}, file,
                            default_flow_style=None, sort_keys=False, width=100)
 
-    def _add(self, primitive_type, description, plane_constraints, **fields):
+    def _add(self, primitive_type, description, plane_constraints, reflectivity, **fields):
         obj = {'type': primitive_type, 'description': description}
         for key, value in fields.items():
             obj[key] = list(value) if isinstance(value, (list, tuple)) else value
+        if reflectivity is not None:
+            obj['reflectivity'] = reflectivity
         if plane_constraints:
             obj['plane_constraints'] = list(plane_constraints)
         self.objects.append(obj)
@@ -251,24 +259,25 @@ def add_room(world, half_x, half_y, height, window_x, window_z):
     four patches around a window spanning window_x horizontally and window_z vertically. The floor
     stays infinite, so it is the ground seen through the window.
     """
-    world.add_plane(center=[0, 0, 0], angles=[0, 0, 0], description='Room floor')
+    world.add_plane(center=[0, 0, 0], angles=[0, 0, 0], description='Room floor',
+                    reflectivity=0.15)
     world.add_plane(center=[0, 0, height], angles=[0, 0, 0],
                     plane_constraints=rectangle((-half_x, half_x), (-half_y, half_y)),
-                    description='Room ceiling')
+                    description='Room ceiling', reflectivity=0.8)
     # On these walls local x is -z (world), so the wall spans local x in [-height, 0].
     for x in (half_x, -half_x):
         world.add_plane(center=[x, 0, 0], angles=FACING_X,
                         plane_constraints=rectangle((-height, 0), (-half_y, half_y)),
-                        description='Room wall')
+                        description='Room wall', reflectivity=0.4)
     world.add_plane(center=[0, -half_y, 0], angles=FACING_Y,
                     plane_constraints=rectangle((-half_x, half_x), (0, height)),
-                    description='Room wall')
+                    description='Room wall', reflectivity=0.4)
     (x0, x1), (z0, z1) = window_x, window_z
     for x_range, z_range in (((-half_x, half_x), (0, z0)), ((-half_x, half_x), (z1, height)),
                              ((-half_x, x0), (z0, z1)), ((x1, half_x), (z0, z1))):
         world.add_plane(center=[0, half_y, 0], angles=FACING_Y,
                         plane_constraints=rectangle(x_range, z_range),
-                        description='Room wall with window')
+                        description='Room wall with window', reflectivity=0.4)
 
 
 def build_hangar_airplane():
@@ -298,53 +307,57 @@ def build_room_primitives():
     # Seen through the window.
     world.add_cylinder(center=[0, 16, 0], angles=[0, 0, 0], radius=0.3,
                        plane_constraints=[constraint([0, 0, -1], [0, 0, 4])],
-                       description='Tree trunk (cylinder cut at z = 4)')
-    world.add_sphere(center=[0, 16, 5], radius=1.8, description='Tree crown (sphere)')
+                       description='Tree trunk (cylinder cut at z = 4)', reflectivity=0.1)
+    world.add_sphere(center=[0, 16, 5], radius=1.8, description='Tree crown (sphere)',
+                     reflectivity=0.55)
 
     # Spheres.
-    world.add_sphere(center=[9, 5, 1.5], radius=1.5, description='Sphere')
+    world.add_sphere(center=[9, 5, 1.5], radius=1.5, description='Sphere', reflectivity=0.95)
     world.add_sphere(center=[9, -5, 2], radius=1.2,
                      plane_constraints=[constraint([0, 0, -1], [0, 0, 0])],
-                     description='Bowl (lower half of a sphere)')
+                     description='Bowl (lower half of a sphere)', reflectivity=0.7)
     world.add_cylinder(center=[9, -5, 0], angles=[0, 0, 0], radius=0.15,
                        plane_constraints=[constraint([0, 0, -1], [0, 0, 0.8])],
-                       description='Bowl stand (cylinder cut at the bowl bottom)')
+                       description='Bowl stand (cylinder cut at the bowl bottom)',
+                       reflectivity=0.25)
 
     # Cylinders.
     world.add_cylinder(center=[-11, -7, 0], angles=[0, 0, 0], radius=0.4,
-                       description='Column (infinite cylinder, floor to ceiling)')
+                       description='Column (infinite cylinder, floor to ceiling)',
+                       reflectivity=0.35)
     world.add_cylinder(center=[-4, -8, 4], angles=ALONG_X, radius=0.3,
                        plane_constraints=z_between(-4, 4),
-                       description='Horizontal pipe (cylinder cut to 8 m)')
+                       description='Horizontal pipe (cylinder cut to 8 m)', reflectivity=0.6)
     world.add_cylinder(center=[11, 8, 0], angles=[0, 0, 0], radius=0.25,
                        plane_constraints=[constraint([1, 0, -1], [0, 0, 2.5])],
-                       description='Post with a slanted top (oblique cut)')
+                       description='Post with a slanted top (oblique cut)', reflectivity=0.2)
 
-    # Cones.
+    # Cones. The traffic cone is retroreflective.
     world.add_cone(center=[3, -7, 1.5], angles=[0, 0, 0], slope=0.35,
                    plane_constraints=z_between(-1.5, 0),
-                   description='Traffic cone (lower nappe, apex up)')
+                   description='Traffic cone (lower nappe, apex up)', reflectivity=1.6)
     world.add_cone(center=[-4, 6, 0], angles=[0, 0, 0], slope=0.5,
                    plane_constraints=z_between(0, 1.5),
-                   description='Funnel (upper nappe, apex on the floor)')
+                   description='Funnel (upper nappe, apex on the floor)', reflectivity=0.5)
 
     # Ellipsoids.
     world.add_ellipsoid(center=[5, 3, 0.6], size=[1.2, 0.6, 0.6], angles=[0, 0, 0.5],
-                        description='Rugby ball (yawed ellipsoid)')
+                        description='Rugby ball (yawed ellipsoid)', reflectivity=0.08)
     world.add_ellipsoid(center=[-9, 1, 1.5], size=[1.0, 1.8, 1.5],
                         plane_constraints=[constraint([-1, 0, 0], [0, 0, 0])],
-                        description='Half shell (ellipsoid open towards the room center)')
+                        description='Half shell (ellipsoid open towards the room center)',
+                        reflectivity=0.75)
 
-    # Plane patches.
+    # Plane patches. The sign is retroreflective.
     world.add_plane(center=[-4, -2, 1.2], angles=[0.4, 0, 0],
                     plane_constraints=rectangle((-1, 1), (-1, 1)),
-                    description='Tilted panel (2 x 2 m square)')
+                    description='Tilted panel (2 x 2 m square)', reflectivity=0.3)
     # Local x is -z (world): the base is at local x = 1 (bottom), the apex at local x = -1 (top).
     world.add_plane(center=[12, -1, 2], angles=FACING_X,
                     plane_constraints=[constraint([-1, 0, 0], [1, 0, 0]),
                                        constraint([1, -2, 0], [1, 1, 0]),
                                        constraint([1, 2, 0], [1, -1, 0])],
-                    description='Triangular sign (three constraints)')
+                    description='Triangular sign (three constraints)', reflectivity=2.2)
     return world
 
 

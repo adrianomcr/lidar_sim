@@ -7,6 +7,7 @@
 #include <Eigen/Geometry>
 
 #include "lidar_sim/lidar_scanner.h"
+#include "lidar_sim/return_channel.h"
 #include "lidar_sim/motion/drone_simulator.h"
 #include "lidar_sim/motion/motion_simulator.h"
 
@@ -47,6 +48,9 @@ struct LidarModel {
   double range_noise_stddev = 0.0;
   bool counterclockwise = false;
   double azimuth_offset_deg = 180.0;
+  ReturnChannel signal;
+  ReturnChannel reflectivity;
+  bool publish_ring = true;
 };
 
 /// Contents of config/params.yaml.
@@ -66,8 +70,12 @@ struct SimulationConfig {
     /// Per-point timestamp layout: `sim`, `velodyne`, or `ouster`.
     std::string point_time = "sim";
     bool disable_skew = false;
+    /// Constant `intensity` field, used only when the model defines neither signal nor reflectivity.
     double intensity = 60.0;
     int num_threads = 8;
+    ReturnChannel signal;
+    ReturnChannel reflectivity;
+    bool publish_ring = true;
     Eigen::Vector3d initial_position = Eigen::Vector3d(0.0, 0.0, 2.0);
     Eigen::Vector3d initial_rpy_deg = Eigen::Vector3d::Zero();
 

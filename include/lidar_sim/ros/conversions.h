@@ -30,11 +30,16 @@ enum class PointTimeFormat {
 /// @throws std::runtime_error if `name` is not `sim`, `velodyne`, or `ouster`.
 PointTimeFormat pointTimeFormatFromName(const std::string& name);
 
-/// Packs the valid returns into an unorganized cloud with fields x, y, z, intensity, the timestamp
-/// selected by `time_format`, ring, azimuth, distance and return_number. The point step is 48 bytes.
+/// Packs the valid returns into an unorganized cloud.
+///
+/// Fields, in order: x, y, z, the signal channel, the reflectivity channel, the timestamp
+/// selected by `time_format`, `ring` when `publish_ring` is set, then azimuth, distance and
+/// return_number. Offsets follow each field's alignment. With neither channel enabled the cloud
+/// publishes `constant_intensity` as float32 `intensity`.
 void toPointCloud2(const std::vector<LidarReturn>& returns, const std::string& frame_id,
                    const ros::Time& stamp, sensor_msgs::PointCloud2& cloud,
-                   PointTimeFormat time_format);
+                   PointTimeFormat time_format, const ReturnChannel& signal,
+                   const ReturnChannel& reflectivity, bool publish_ring, float constant_intensity);
 
 sensor_msgs::Imu toImuMsg(const ImuMeasurement& imu, const std::string& frame_id,
                           const ros::Time& stamp);

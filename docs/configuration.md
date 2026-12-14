@@ -41,6 +41,7 @@ objects:
 | `slope` | cone | $k$ in $x^2 + y^2 = k^2 z^2$, must be positive. The radius at local height $z$ is $k\lvert z \rvert$ |
 | `size` | ellipsoid | Semi-axes along the local x, y, z axes [m], must be positive |
 | `plane_constraints` | all | List of `{normal, point}` half-spaces in the local frame, optional |
+| `reflectivity` | all | Surface reflectivity. 1 is a 100% Lambertian target, above 1 is a retroreflector. Defaults to 1 |
 
 The shapes are defined in [primitives.md](primitives.md) and the constraints in
 [constraints.md](constraints.md). Other keys are ignored. A malformed object stops the loader
@@ -281,12 +282,14 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 | Save | Icon. Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
 | Play / Pause / Reset / Fit | Icons. Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0`. Fit frames the scene (`F`) |
 | Speed | 0.5x to 20x, on the toolbar. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
-| View | World, Points, Sensor, Path, and Wireframe, plus the point size and Decay. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
+| View | World, Points, Sensor, Path, and Wireframe, plus the point size, Decay, and Color. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. Color is Height, Flat, or a return field of the loaded model (its signal and reflectivity names, plus ring, distance, azimuth and time). This is not written to the parameter file |
 | Left drag / right drag / wheel | Orbit, pan, zoom |
 
-Returns are colored by world-frame height: blue at the lowest height seen since Apply, red at the
-highest. Mesh colors are display-only, chosen in `src/viewer/scene_mesh.cpp`. Planes are gray, or
-green-gray when a plane constraint cuts them. Cylinders are blue-gray and cones a muted purple.
+View → Color → Height paints returns by world-frame height: blue at the lowest height seen since
+Apply, red at the highest. Flat uses one color. A return field uses that same blue-to-red ramp
+across the smallest and largest value of that field in the points currently on screen. Mesh colors
+are display-only, chosen in `src/viewer/scene_mesh.cpp`.
+Planes are gray, or green-gray when a plane constraint cuts them. Cylinders are blue-gray and cones a muted purple.
 Spheres and ellipsoids use a warm color that shifts slightly with the object's description, so
 neighboring parts differ.
 

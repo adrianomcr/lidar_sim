@@ -22,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QAction>
+#include <QActionGroup>
 #include <QDialog>
 #include <QMenu>
 #include <QMenuBar>
@@ -238,6 +239,14 @@ void MainWindow::buildUi() {
   addView("Path", true, [this](bool on) { view_->setShowPath(on); });
   addView("Wireframe", false, [this](bool on) { view_->setWireframe(on); });
   view_menu->addSeparator();
+  color_menu_ = view_menu->addMenu("Color");
+  color_group_ = new QActionGroup(this);
+  color_group_->setExclusive(true);
+  QObject::connect(color_group_, &QActionGroup::triggered, this, [this](QAction* action) {
+    session_.setPointColor(action->data().toInt());
+  });
+  rebuildColorMenu(LidarModel{});
+  view_menu->addSeparator();
 
   point_size_ = new QSlider(Qt::Horizontal);
   point_size_->setRange(1, 12);
@@ -347,6 +356,9 @@ void MainWindow::buildUi() {
   lidar_form->addRow(disable_skew_);
   QObject::connect(disable_skew_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
+  intensity_->setToolTip(
+      "Constant intensity field, used only when the LiDAR model defines neither signal nor "
+      "reflectivity.");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
   addVector(lidar_form, "Initial rpy", lidar_roll_, lidar_pitch_, lidar_yaw_, -360.0, 360.0,
@@ -868,6 +880,44 @@ void MainWindow::setMotionMode(MotionMode mode) {
   }
 }
 
+void MainWindow::rebuildColorMenu(const LidarModel& model) {
+  const QString previous = color_group_->checkedAction() == nullptr
+                               ? QString("Height")
+                               : color_group_->checkedAction()->text();
+  const QList<QAction*> previous_actions = color_group_->actions();
+  for (QAction* action : previous_actions) {
+    color_group_->removeAction(action);
+  }
+  color_menu_->clear();
+  auto add = [&](const QString& text, int choice) {
+    QAction* action = color_menu_->addAction(text);
+    action->setCheckable(true);
+    action->setData(choice);
+    color_group_->addAction(action);
+  };
+  add("Height", 0);
+  add("Flat", 1);
+  const std::vector<SimulationSession::PointColorField> fields =
+      SimulationSession::pointColorFields(model);
+  if (!fields.empty()) {
+    color_menu_->addSeparator();
+  }
+  for (int i = 0; i < static_cast<int>(fields.size()); ++i) {
+    add(QString::fromStdString(fields[static_cast<std::size_t>(i)].name), i + 2);
+  }
+  QAction* selected = nullptr;
+  for (QAction* action : color_group_->actions()) {
+    if (action->text() == previous) {
+      selected = action;
+    }
+  }
+  if (selected == nullptr) {
+    selected = color_group_->actions().front();
+  }
+  selected->setChecked(true);
+  session_.setPointColor(selected->data().toInt());
+}
+
 void MainWindow::showApplyPending(bool pending) {
   if (apply_button_ == nullptr) {
     return;
@@ -1117,6 +1167,10 @@ void MainWindow::applyScene(const std::shared_ptr<const World>& world,
   }
   SimulationConfig config = readForm();
   LidarModel model = readModel();
+  config.lidar.signal = model.signal;
+  config.lidar.reflectivity = model.reflectivity;
+  config.lidar.publish_ring = model.publish_ring;
+  rebuildColorMenu(model);
   validate(config, model);
   const MotionMode mode = currentMode();
   const bool was_playing = session_.playing();

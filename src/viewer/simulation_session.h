@@ -65,6 +65,9 @@ class SimulationSession {
   /// How long a return stays in the displayed cloud, in simulation seconds.
   /// Zero keeps only the latest revolution. Older returns fade, then drop.
   void setPointDecay(double seconds);
+  /// 0 colors by world height, 1 uses one flat color, and 2 and above select a field from
+  /// `pointColorFields` in order.
+  void setPointColor(int choice);
   void resetTime();
   /// Drone mode: fly to `goal` instead of the waypoints. Kept across start() and resetTime().
   void setDroneGoal(const Waypoint& goal);
@@ -79,6 +82,17 @@ class SimulationSession {
   Snapshot snapshotFor(std::uint64_t point_revision, std::uint64_t line_revision) const;
   std::uint64_t pointRevision() const;
   int validPoints() const;
+
+  /// A numeric return field the view can color by. The ramp stretches across the values in the cloud.
+  struct PointColorField {
+    std::string name;
+    enum class Kind { Distance, Azimuth, Time, Ring, Signal, Reflectivity };
+    Kind kind = Kind::Distance;
+    float minimum = 0.0f;
+    float maximum = 1.0f;
+  };
+  /// Fields offered for `model`, in the order `setPointColor` indexes after Height and Flat.
+  static std::vector<PointColorField> pointColorFields(const LidarModel& model);
 
  private:
   void threadMain();
@@ -97,7 +111,7 @@ class SimulationSession {
   void setError(const std::string& message);
   void storeScan(const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation);
   void composePoints(std::vector<float>& points, int& count);
-  void refreshCloudIfDecayChanged();
+  void refreshCloudIfDisplayChanged();
   void stepMotion(double dt);
   void beginScanWindow();
   void recordScanPose();
@@ -128,12 +142,16 @@ class SimulationSession {
   struct StoredScan {
     double time = 0.0;
     std::vector<float> xyz;  ///< World-frame positions, three floats per return.
+    /// One value per `color_fields_` entry, for each point, in that order.
+    std::vector<float> values;
   };
   std::deque<StoredScan> scans_;
+  std::vector<PointColorField> color_fields_;
   bool z_ready_ = false;
   float z_min_ = 0.0f;  ///< World-frame height range used to color the cloud.
   float z_max_ = 0.0f;
   double applied_decay_ = -1.0;
+  int applied_color_ = -1;
 
   /// Revision of the goal the drone flies to. Thread side only.
   std::uint64_t applied_goal_revision_ = 0;
@@ -150,6 +168,8 @@ class SimulationSession {
   std::atomic<bool> reset_requested_{false};
   std::atomic<double> speed_{1.0};
   std::atomic<double> point_decay_{0.0};
+  /// 0 is height, 1 is flat, 2 and above index `color_fields_`.
+  std::atomic<int> color_choice_{0};
   std::thread thread_;
 };
 

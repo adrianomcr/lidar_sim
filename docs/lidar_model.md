@@ -24,7 +24,9 @@ column is the default model, `ouster_os0_64.yaml`, and the shipped `params.yaml`
 | | `counterclockwise` | `counterclockwise` | model | false |
 | \(\alpha_0\) | `azimuth_offset` [rad] | `azimuth_offset_deg` | model | 180° |
 | | `disable_skew` | `disable_skew` | params | false |
-| | `intensity` | `intensity` | params | 60 |
+| | `signal`, `reflectivity` | same | model | see below |
+| | `publish_ring` | `publish_ring` | model | true |
+| | `intensity` | `intensity` | params | 60, only with no return channel |
 | | `num_threads` | `num_threads` | params | 8 |
 
 The other models in `config/lidars/` reproduce the Ouster OS0, OS1, OS2 and OSDome and the
@@ -130,7 +132,7 @@ p_w = x_i + R_i\, p_{i,k} = x_i + (t^\star + n)\, R_i\, b_{i,k}.
 ```
 
 Each `LidarReturn` stores `valid`, the point, `distance` $= t^\star$, `azimuth` $= \alpha_i$, the
-constant `intensity`, `ring` $= k$, and `time` (below). Returns are stored at index
+surface `reflectivity`, `ring` $= k$, and `time` (below). Returns are stored at index
 $i \cdot N_r + k$: firing first, ring second.
 
 ## Timing
@@ -174,35 +176,51 @@ the mean and max of $t_3 - t_2$, the age of the stamp at publish ($t_3 - t_1$), 
 scans exceeded the period. A compute longer than $T$ is also a warning. The viewer status line
 shows the same comparison as `compute <ray-cast ms> / <period ms>`.
 
+## Return strength
+
+The hit surface has a reflectivity $\rho$. $1$ is a 100% Lambertian target and a value above $1$
+is a retroreflector. Each object in a world file may set `reflectivity`; the default is $1$. A PLY
+mesh has no per-triangle material, so every mesh hit uses $\rho = 1$.
+
+A model publishes up to two channels. Each names its ROS field and its `sensor_msgs/PointField`
+datatype, and clamps to its own `minimum` and `maximum`. `reflectivity` is the distance-corrected
+value, $\mathrm{clamp}(\rho \cdot \mathrm{scale})$. `signal` is the raw return,
+$\mathrm{clamp}\!\left(\rho \cdot \mathrm{scale}\,(r_{\mathrm{ref}} / r)^2\right)$, using that
+block's scale and `reference_range` $r_{\mathrm{ref}}$.
+
+Ouster's ROS driver (`ouster_ros::Point`) publishes the raw photon count as float32 `intensity`
+(datatype 7, full scale 65535 at 1 m for $\rho = 1$) and the corrected value as uint16
+`reflectivity` (datatype 4, 255 for $\rho = 1$). Velodyne's driver publishes only the corrected
+value, as float32 `intensity`: 0–100 are diffuse 0–100%, and 101–255 are retroreflectors. The
+model files in `config/lidars/` use those scales. `publish_ring: true` adds uint16 field `ring`
+(datatype 4).
+
+`params.yaml` `intensity` is the float32 field used only when a model defines neither channel.
+
 ## Point cloud format
 
-`toPointCloud2()` (`ros/conversions.cpp`) writes an unorganized cloud (`height` 1). The default
-layout below has a point step of 48 bytes. `point_time` changes only the timestamp field:
+`toPointCloud2()` (`ros/conversions.cpp`) writes an unorganized cloud (`height` 1). Fields are
+packed in this order, each aligned to its size. Look them up by name: the offsets depend on which
+channels the model enables.
 
-| Field | Type | Offset | Meaning |
-| --- | --- | --- | --- |
-| `x`, `y`, `z` | float32 | 0, 4, 8 | Point in the `lidar` frame [m] |
-| | | 12 | 4 bytes of padding |
-| `intensity` | float32 | 16 | Constant `intensity` parameter |
-| `azimuth` | float32 | 20 | $\alpha_i$ [rad], in $[0, 2\pi)$ |
-| `distance` | float32 | 24 | Range $t^\star$ [m] |
-| `ring` | uint16 | 28 | Beam index $k$, 0 is the lowest |
-| | | 30 | 2 bytes of padding |
-| `time` | float64 | 32 | $\tau_{i,k}$ [s] since the start of the revolution. This is `point_time: sim` |
-| `return_number` | uint8 | 40 | Always 1 (single return) |
-| | | 41 | 7 bytes of padding |
-
-`point_time` selects the timestamp that SLAM drivers expect. The offset stays 32. `velodyne` and
-`ouster` store 4 bytes there, and bytes 36–39 stay zero.
+| Order | Field | When |
+| --- | --- | --- |
+| 1 | `x`, `y`, `z` float32 | Always. Point in the `lidar` frame [m] |
+| 2 | `signal.field` | Model `signal` block. Raw return |
+| 3 | `reflectivity.field` | Model `reflectivity` block. Distance-corrected return |
+| | `intensity` float32 | Neither block: the constant `intensity` parameter |
+| 4 | timestamp | `point_time`, below |
+| 5 | `ring` uint16 | `publish_ring` |
+| 6 | `azimuth` float32 | $\alpha_i$ [rad], in $[0, 2\pi)$ |
+| 7 | `distance` float32 | Range [m] |
+| 8 | `return_number` uint8 | Always 1 |
 
 | `point_time` | Field | Datatype | Unit |
 | --- | --- | --- | --- |
 | `sim` | `time` | 8, float64 | Seconds, $\tau_{i,k}$ |
 | `velodyne` | `time` | 7, float32 | Seconds, $\tau_{i,k}$. This is what `ros-drivers/velodyne` writes in `PointcloudXYZIRT` |
-| `ouster` | `t` | 6, uint32 | Nanoseconds, $\tau_{i,k} \times 10^9$. This is what `ouster_ros::Point` publishes. The official driver uses uint32, not float64 |
+| `ouster` | `t` | 6, uint32 | Nanoseconds, $\tau_{i,k} \times 10^9$. This is what `ouster_ros::Point` publishes |
 
-- The `fields` array lists them in the order x, y, z, intensity, the timestamp, ring, azimuth,
-  distance, return_number; consumers should look fields up by name, not by position.
 - Only valid returns are written, in index order (by firing, then by ring). `width` is the number
   of valid returns, `is_dense` is true (no NaN points), and a scan without hits gives an empty
   cloud.
@@ -224,8 +242,9 @@ when a scan takes longer than the scan period, which means the published rate wi
 
 ## What is not modeled
 
-The sensor has no reflectivity-dependent intensity, no beam divergence or multiple returns,
-and no dropouts. Range noise is optional white Gaussian noise on an accepted range. Motion
+The sensor has no beam divergence or multiple returns, and no dropouts. Return strength follows
+the surface reflectivity and, for the signal channel, an inverse-square falloff. Range noise is
+optional white Gaussian noise on an accepted range. Motion
 during a revolution is modeled as a rigid pose per column, interpolated from the poses the
 caller supplies. The core library is the place to add the rest: the rays are cast in
 `LidarScanner::scanRings()` and `LidarScanner::scanMovingRings()`.

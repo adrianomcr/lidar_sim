@@ -16,6 +16,7 @@
 #include "lidar_sim/world.h"
 #include "simulation_session.h"
 
+class QActionGroup;
 class QCheckBox;
 class QComboBox;
 class QDial;
@@ -24,6 +25,7 @@ class QGroupBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QPushButton;
 class QSlider;
 class QToolButton;
@@ -98,6 +100,8 @@ class MainWindow : public QMainWindow {
   void markDirty();
   /// An asterisk on Apply while the form differs from the running view.
   void showApplyPending(bool pending);
+  /// Height, Flat, then the fields `model` publishes.
+  void rebuildColorMenu(const LidarModel& model);
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
@@ -123,6 +127,8 @@ class MainWindow : public QMainWindow {
   QToolButton* apply_button_ = nullptr;
   QToolButton* play_button_ = nullptr;
   QToolButton* pause_button_ = nullptr;
+  QMenu* color_menu_ = nullptr;
+  QActionGroup* color_group_ = nullptr;
   QComboBox* speed_ = nullptr;
   QSlider* point_size_ = nullptr;
   QDoubleSpinBox* point_decay_ = nullptr;

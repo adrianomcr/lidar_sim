@@ -251,7 +251,8 @@ void LidarSimNode::run() {
     const TimedPose& reference = poses.front();
     tf_broadcaster_.sendTransform(
         toGroundTruthTransform(reference.position, reference.orientation, params_, scan_start));
-    toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_);
+    toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_, model_.signal,
+                  model_.reflectivity, model_.publish_ring, static_cast<float>(params_.intensity));
     cloud_pub_.publish(cloud_);
 
     stats.add((ros::WallTime::now() - compute_started_wall).toSec(),

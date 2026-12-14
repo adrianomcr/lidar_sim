@@ -20,7 +20,7 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the motion parameters the ROS nodes use, and the Save icon writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`. LiDAR → Edit model changes a model, and Save model as writes it to a new file. Browse picks a YAML world or a PLY mesh, and the parameter file. The toolbar icons play the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. View → Decay is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the motion parameters the ROS nodes use, and the Save icon writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`. LiDAR → Edit model changes a model, and Save model as writes it to a new file. Browse picks a YAML world or a PLY mesh, and the parameter file. The toolbar icons play the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. View → Decay is how long returns stay on screen in simulation seconds (0 keeps the latest scan). View → Color paints the points by height, in one flat color, or by a return field of the loaded model. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
 ./build/lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
@@ -212,7 +212,7 @@ values from the manufacturer datasheets.
 | `velodyne_hdl64e.yaml` | Velodyne HDL-64E S3 | 64 | −24.9° to 2° | 120 m |
 
 The maximum range is the datasheet figure for a bright (80 %) target; the simulated surfaces
-have no reflectivity. The range noise follows the datasheet precision. Other channel counts and
+take their reflectivity from the hit surface. The range noise follows the datasheet precision. Other channel counts and
 modes are a copy of a file with `num_rings`, `num_azimuth_steps` or `scan_rate` changed. Rings
 are evenly spaced unless the file lists them in `elevations_deg`, as the OSDome and the
 VLP-32C files do.

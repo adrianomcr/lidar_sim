@@ -319,6 +319,9 @@ LidarConfig SimulationConfig::Lidar::scannerConfig(const LidarModel& model) cons
   config.disable_skew = disable_skew;
   config.intensity = static_cast<float>(intensity);
   config.num_threads = num_threads;
+  config.signal = model.signal;
+  config.reflectivity = model.reflectivity;
+  config.publish_ring = model.publish_ring;
   return config;
 }
 
@@ -461,6 +464,55 @@ SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::stri
   return drone;
 }
 
+ReturnChannel readReturnChannel(const YAML::Node& parent, const char* key, const std::string& path,
+                                bool signal) {
+  ReturnChannel channel;
+  if (!hasKey(parent, key)) {
+    return channel;
+  }
+  const YAML::Node node = requireMap(parent, key, path);
+  const std::string nested = path + key + "/";
+  channel.enabled = true;
+  channel.field = readString(node, "field", nested);
+  if (channel.field.empty() || channel.field == "x" || channel.field == "y" || channel.field == "z" ||
+      channel.field == "ring" || channel.field == "time" || channel.field == "t" ||
+      channel.field == "azimuth" || channel.field == "distance" || channel.field == "return_number") {
+    throw std::runtime_error("'" + nested + "field' cannot be '" + channel.field + "'");
+  }
+  channel.datatype = readInt(node, "datatype", nested);
+  if (channel.datatype < 1 || channel.datatype > 8) {
+    throw std::runtime_error("'" + nested + "datatype' must be a PointField code from 1 to 8");
+  }
+  channel.scale = readDouble(node, "scale", nested);
+  channel.minimum = readDouble(node, "minimum", nested);
+  channel.maximum = readDouble(node, "maximum", nested);
+  if (!(channel.maximum >= channel.minimum)) {
+    throw std::runtime_error("'" + nested + "maximum' must be at least 'minimum'");
+  }
+  if (signal) {
+    channel.reference_range = readDouble(node, "reference_range", nested);
+    if (!(channel.reference_range > 0.0)) {
+      throw std::runtime_error("'" + nested + "reference_range' must be positive");
+    }
+  }
+  return channel;
+}
+
+void writeReturnChannel(std::ostream& out, const char* key, const ReturnChannel& channel, bool signal) {
+  if (!channel.enabled) {
+    return;
+  }
+  out << key << ":\n";
+  out << "  field: " << channel.field << "\n";
+  out << "  datatype: " << channel.datatype << "\n";
+  out << "  scale: " << formatNumber(channel.scale) << "\n";
+  if (signal) {
+    out << "  reference_range: " << formatNumber(channel.reference_range) << "\n";
+  }
+  out << "  minimum: " << formatNumber(channel.minimum) << "\n";
+  out << "  maximum: " << formatNumber(channel.maximum) << "\n";
+}
+
 LidarModel parseLidarModel(const YAML::Node& node, const std::string& path) {
   if (!node.IsMap()) {
     throw std::runtime_error("A LiDAR model must be a map of parameters");
@@ -497,6 +549,14 @@ LidarModel parseLidarModel(const YAML::Node& node, const std::string& path) {
   model.range_noise_stddev = readDouble(node, "range_noise_stddev", path);
   model.counterclockwise = readBool(node, "counterclockwise", path);
   model.azimuth_offset_deg = readDouble(node, "azimuth_offset_deg", path);
+  model.signal = readReturnChannel(node, "signal", path, true);
+  model.reflectivity = readReturnChannel(node, "reflectivity", path, false);
+  if (model.signal.enabled && model.reflectivity.enabled && model.signal.field == model.reflectivity.field) {
+    throw std::runtime_error("'" + path + "signal' and 'reflectivity' cannot share a field name");
+  }
+  if (hasKey(node, "publish_ring")) {
+    model.publish_ring = readBool(node, "publish_ring", path);
+  }
   return model;
 }
 
@@ -532,6 +592,9 @@ void saveLidarModel(const std::string& path, const LidarModel& model) {
   out << "range_noise_stddev: " << formatNumber(model.range_noise_stddev) << "\n";
   out << "counterclockwise: " << (model.counterclockwise ? "true" : "false") << "\n";
   out << "azimuth_offset_deg: " << formatNumber(model.azimuth_offset_deg) << "\n";
+  writeReturnChannel(out, "signal", model.signal, true);
+  writeReturnChannel(out, "reflectivity", model.reflectivity, false);
+  out << "publish_ring: " << (model.publish_ring ? "true" : "false") << "\n";
   writeFileAtomically(path, out.str());
 }
 
