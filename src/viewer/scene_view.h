@@ -58,9 +58,17 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
     bool indexed = false;
   };
 
+  struct TexturedGpu {
+    Buffer geometry;
+    GLuint texture = 0;
+  };
+
   void createBuffer(Buffer& buffer, bool indexed);
+  void createTexturedBuffer(Buffer& buffer);
   void upload(Buffer& buffer, const std::vector<float>& vertices,
               const std::vector<unsigned int>* indices);
+  void uploadTextured();
+  void destroyTextured();
   void draw(const Buffer& buffer, GLenum mode);
   Eigen::Matrix4f viewMatrix() const;
   Eigen::Vector3f cameraRight() const;
@@ -73,6 +81,9 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   GLint depth_bias_location_ = -1;
   GLint lighting_location_ = -1;
   GLint alpha_location_ = -1;
+  GLint use_texture_location_ = -1;
+  GLint albedo_location_ = -1;
+  GLuint dummy_texture_ = 0;
   void (*polygon_mode_)(GLenum, GLenum) = nullptr;
 
   Buffer opaque_;
@@ -85,12 +96,15 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   std::vector<unsigned int> opaque_indices_;
   std::vector<float> plane_vertices_;
   std::vector<unsigned int> plane_indices_;
+  std::vector<TexturedSurface> textured_cpu_;
+  std::vector<TexturedGpu> textured_gpu_;
   std::vector<float> point_vertices_;
   std::vector<float> sensor_lines_;
   std::vector<float> path_lines_;
   bool functions_ready_ = false;
   bool opaque_dirty_ = false;
   bool planes_dirty_ = false;
+  bool textured_dirty_ = false;
   bool points_dirty_ = false;
   bool sensor_dirty_ = false;
   bool path_dirty_ = false;

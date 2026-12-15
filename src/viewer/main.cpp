@@ -129,6 +129,7 @@ int runCheck(const std::string& world_path, const std::string& lidar_path,
       ok = false;
     }
 
+    check("default_reflectivity", config.lidar.default_reflectivity, again.lidar.default_reflectivity);
     check("cruise_speed", config.drone.cruise_speed, again.drone.cruise_speed);
     check("radius", config.motion.trajectory_radius, again.motion.trajectory_radius);
     check("linear_speed", config.motion.trajectory_linear_speed,
@@ -152,10 +153,10 @@ int runCheck(const std::string& world_path, const std::string& lidar_path,
       const lidar_sim::TriangleMesh triangles = lidar_sim::loadTriangleMesh(world_path);
       std::string reason;
       if (!lidar_sim::GpuMeshScanner::available(&reason)) {
-        std::cerr << "PLY mesh needs a GPU, and " << reason << "\n";
+        std::cerr << "A triangle mesh needs a GPU, and " << reason << "\n";
         return 1;
       }
-      lidar_sim::GpuMeshScanner gpu(triangles);
+      lidar_sim::GpuMeshScanner gpu(triangles, static_cast<float>(config.lidar.default_reflectivity));
       lidar_sim::LidarScanner scanner(config.lidar.scannerConfig(model));
       std::vector<lidar_sim::LidarReturn> returns;
       gpu.scan(scanner, config.lidar.initial_position, config.lidar.initialOrientation(), returns);

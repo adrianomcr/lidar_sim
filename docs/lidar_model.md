@@ -87,9 +87,10 @@ at an optional `cut_angle`, and \(\pi\) puts that split on the back.
 
 All directions, azimuths and firing times are computed once in the constructor.
 
-A PLY mesh uses these same directions. The GPU traverses a bounding-volume hierarchy and returns one
-distance per beam. Range limits, range noise, azimuth, ring and firing time are applied on the host,
-so a mesh scan and a primitive scan share one return path. Each column is cast from its own origin
+A triangle mesh uses these same directions. The GPU traverses a bounding-volume hierarchy and
+returns one distance per beam, plus the triangle and the hit's barycentric coordinates. Range
+limits, range noise, reflectivity, azimuth, ring and firing time are applied on the host, so a
+mesh scan and a primitive scan share one return path. Each column is cast from its own origin
 and rotation, which is the motion skew; `disable_skew` uploads the pose at time 0 for every column.
 
 ## One revolution
@@ -179,8 +180,13 @@ shows the same comparison as `compute <ray-cast ms> / <period ms>`.
 ## Return strength
 
 The hit surface has a reflectivity $\rho$. $1$ is a 100% Lambertian target and a value above $1$
-is a retroreflector. Each object in a world file may set `reflectivity`; the default is $1$. A PLY
-mesh has no per-triangle material, so every mesh hit uses $\rho = 1$.
+is a retroreflector. Each object in a world file may set `reflectivity`; the default is $1$.
+
+A triangle mesh takes $\rho$ from the hit. A texture is sampled at the barycentric point, so two
+beams on the same face can differ. With no texture, a face color is used, then the interpolated
+vertex color, then the OBJ material diffuse color `Kd`. $(R + G + B) / 3$ maps RGB in $[0, 1]$
+onto $\rho$ in $[0, 1]$. A triangle with no color and no texture uses `default_reflectivity` from
+`params.yaml`, which defaults to $1$.
 
 A model publishes up to two channels. Each names its ROS field and its `sensor_msgs/PointField`
 datatype, and clamps to its own `minimum` and `maximum`. `reflectivity` is the distance-corrected

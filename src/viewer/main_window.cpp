@@ -296,7 +296,7 @@ void MainWindow::buildUi() {
     QObject::connect(button, &QPushButton::clicked, this, on_browse);
   };
   world_path_ = new QLineEdit(files);
-  fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY triangle mesh (GPU)",
+  fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY or OBJ triangle mesh (GPU)",
           [this] { browseWorld(); });
   params_path_ = new QLineEdit(files);
   fileRow("Params", params_path_, "Parameter file, as loaded by the launch file",
@@ -359,6 +359,11 @@ void MainWindow::buildUi() {
   intensity_->setToolTip(
       "Constant intensity field, used only when the LiDAR model defines neither signal nor "
       "reflectivity.");
+  default_reflectivity_ = addDouble(lidar_form, "Mesh reflectivity", 0.0, 100.0, "");
+  default_reflectivity_->setSingleStep(0.05);
+  default_reflectivity_->setToolTip(
+      "Reflectivity ρ of a mesh triangle that has no texture, face color, vertex color, or "
+      "material color. 1 is a 100% Lambertian target. Above 1 is a retroreflector.");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
   addVector(lidar_form, "Initial rpy", lidar_roll_, lidar_pitch_, lidar_yaw_, -360.0, 360.0,
@@ -964,6 +969,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
 
   disable_skew_->setChecked(config.lidar.disable_skew);
   set(intensity_, config.lidar.intensity);
+  set(default_reflectivity_, config.lidar.default_reflectivity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
   set3(lidar_roll_, lidar_pitch_, lidar_yaw_, config.lidar.initial_rpy_deg);
@@ -1061,6 +1067,7 @@ SimulationConfig MainWindow::readForm() const {
   };
   config.lidar.disable_skew = disable_skew_->isChecked();
   config.lidar.intensity = intensity_->value();
+  config.lidar.default_reflectivity = default_reflectivity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);
   config.lidar.initial_rpy_deg = vec3(lidar_roll_, lidar_pitch_, lidar_yaw_);
@@ -1163,7 +1170,7 @@ void MainWindow::validate(const SimulationConfig& config, const LidarModel& mode
 void MainWindow::applyScene(const std::shared_ptr<const World>& world,
                             const std::shared_ptr<const TriangleMesh>& mesh) {
   if (!world && !mesh) {
-    throw std::runtime_error("Load a YAML world or a PLY mesh first");
+    throw std::runtime_error("Load a YAML world or a triangle mesh first");
   }
   SimulationConfig config = readForm();
   LidarModel model = readModel();
@@ -1366,7 +1373,7 @@ void MainWindow::saveParams() {
 void MainWindow::browseWorld() {
   const QString path = QFileDialog::getOpenFileName(
       this, "Scene", world_path_->text(),
-      "Scenes (*.yaml *.yml *.ply);;YAML world (*.yaml *.yml);;PLY mesh (*.ply)");
+      "Scenes (*.yaml *.yml *.ply *.obj);;YAML world (*.yaml *.yml);;PLY mesh (*.ply);;OBJ mesh (*.obj)");
   if (path.isEmpty()) {
     return;
   }

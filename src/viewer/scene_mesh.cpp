@@ -467,12 +467,35 @@ SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects) {
   return mesh;
 }
 
+namespace {
+
+Eigen::Vector3f triangleColor(const TriangleMesh& mesh, std::size_t triangle, int corner) {
+  if (mesh.face_colors.size() == mesh.triangles.size()) {
+    return mesh.face_colors[triangle];
+  }
+  if (mesh.vertex_colors.size() == mesh.vertices.size()) {
+    const int index = mesh.triangles[triangle][corner];
+    return mesh.vertex_colors[static_cast<std::size_t>(index)];
+  }
+  if (mesh.triangle_material.size() == mesh.triangles.size()) {
+    const int material = mesh.triangle_material[triangle];
+    if (material >= 0 && static_cast<std::size_t>(material) < mesh.materials.size() &&
+        mesh.materials[static_cast<std::size_t>(material)].has_diffuse) {
+      return mesh.materials[static_cast<std::size_t>(material)].diffuse;
+    }
+  }
+  return Eigen::Vector3f(0.55f, 0.62f, 0.58f);
+}
+
+}  // namespace
+
 SceneMesh buildSceneMesh(const TriangleMesh& mesh) {
   SceneMesh draw;
   draw.opaque_vertices.reserve(mesh.triangles.size() * 27);
   draw.opaque_indices.reserve(mesh.triangles.size() * 3);
-  const Eigen::Vector3f color(0.55f, 0.62f, 0.58f);
-  auto add = [&](const Eigen::Vector3f& point, const Eigen::Vector3f& normal) {
+  std::vector<int> surface_of_image(mesh.images.size(), -1);
+  auto addOpaque = [&](const Eigen::Vector3f& point, const Eigen::Vector3f& normal,
+                       const Eigen::Vector3f& color) {
     const auto index = static_cast<unsigned int>(draw.opaque_vertices.size() / 9);
     draw.opaque_vertices.push_back(point.x());
     draw.opaque_vertices.push_back(point.y());
@@ -485,7 +508,21 @@ SceneMesh buildSceneMesh(const TriangleMesh& mesh) {
     draw.opaque_vertices.push_back(color.z());
     return index;
   };
-  for (const Eigen::Vector3i& corner : mesh.triangles) {
+  auto addTextured = [](TexturedSurface& surface, const Eigen::Vector3f& point, const Eigen::Vector3f& normal,
+                        const Eigen::Vector2f& uv) {
+    const auto index = static_cast<unsigned int>(surface.vertices.size() / 8);
+    surface.vertices.push_back(point.x());
+    surface.vertices.push_back(point.y());
+    surface.vertices.push_back(point.z());
+    surface.vertices.push_back(normal.x());
+    surface.vertices.push_back(normal.y());
+    surface.vertices.push_back(normal.z());
+    surface.vertices.push_back(uv.x());
+    surface.vertices.push_back(uv.y());
+    return index;
+  };
+  for (std::size_t triangle = 0; triangle < mesh.triangles.size(); ++triangle) {
+    const Eigen::Vector3i& corner = mesh.triangles[triangle];
     const Eigen::Vector3f& a = mesh.vertices[static_cast<std::size_t>(corner.x())];
     const Eigen::Vector3f& b = mesh.vertices[static_cast<std::size_t>(corner.y())];
     const Eigen::Vector3f& c = mesh.vertices[static_cast<std::size_t>(corner.z())];
@@ -496,9 +533,31 @@ SceneMesh buildSceneMesh(const TriangleMesh& mesh) {
     } else {
       normal = Eigen::Vector3f::UnitZ();
     }
-    const unsigned int ia = add(a, normal);
-    const unsigned int ib = add(b, normal);
-    const unsigned int ic = add(c, normal);
+    const int image = meshTextureIndex(mesh, static_cast<int>(triangle));
+    if (image >= 0) {
+      int slot = surface_of_image[static_cast<std::size_t>(image)];
+      if (slot < 0) {
+        slot = static_cast<int>(draw.textured.size());
+        surface_of_image[static_cast<std::size_t>(image)] = slot;
+        TexturedSurface surface;
+        surface.width = mesh.images[static_cast<std::size_t>(image)].width;
+        surface.height = mesh.images[static_cast<std::size_t>(image)].height;
+        surface.rgb = mesh.images[static_cast<std::size_t>(image)].rgb;
+        draw.textured.push_back(std::move(surface));
+      }
+      TexturedSurface& surface = draw.textured[static_cast<std::size_t>(slot)];
+      const std::size_t uv = triangle * 3;
+      const unsigned int ia = addTextured(surface, a, normal, mesh.corner_uvs[uv]);
+      const unsigned int ib = addTextured(surface, b, normal, mesh.corner_uvs[uv + 1]);
+      const unsigned int ic = addTextured(surface, c, normal, mesh.corner_uvs[uv + 2]);
+      surface.indices.push_back(ia);
+      surface.indices.push_back(ib);
+      surface.indices.push_back(ic);
+      continue;
+    }
+    const unsigned int ia = addOpaque(a, normal, triangleColor(mesh, triangle, 0));
+    const unsigned int ib = addOpaque(b, normal, triangleColor(mesh, triangle, 1));
+    const unsigned int ic = addOpaque(c, normal, triangleColor(mesh, triangle, 2));
     draw.opaque_indices.push_back(ia);
     draw.opaque_indices.push_back(ib);
     draw.opaque_indices.push_back(ic);

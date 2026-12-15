@@ -81,7 +81,7 @@ class MainWindow : public QMainWindow {
   void validate(const SimulationConfig& config, const LidarModel& model) const;
   void applyScene(const std::shared_ptr<const World>& world,
                   const std::shared_ptr<const TriangleMesh>& mesh);
-  /// Reads a YAML world or a PLY mesh, applies it and draws it.
+  /// Reads a YAML world or a PLY or OBJ mesh, applies it and draws it.
   void openScene(const QString& path);
   void reloadWorld();
   /// Lists the model files of `directory` in the LiDAR box, plus `selected` if it is elsewhere.
@@ -147,6 +147,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* azimuth_offset_ = nullptr;
   QCheckBox* disable_skew_ = nullptr;
   QDoubleSpinBox* intensity_ = nullptr;
+  QDoubleSpinBox* default_reflectivity_ = nullptr;
   QSpinBox* num_threads_ = nullptr;
   QDoubleSpinBox* lidar_x_ = nullptr;
   QDoubleSpinBox* lidar_y_ = nullptr;

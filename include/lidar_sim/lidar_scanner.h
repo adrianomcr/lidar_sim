@@ -122,8 +122,7 @@ class LidarScanner {
 
   /// Fills one return per beam from a geometric range. A range outside
   /// `(min_range, max_range)`, including a miss, is invalid. Range noise is applied here.
-  /// `surface_reflectivity`, when set, is the ρ of each hit; a mesh leaves it null and every
-  /// hit uses 1.
+  /// `surface_reflectivity`, when set, is the ρ of each hit. A null pointer uses 1.
   void writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns,
                     const std::vector<double>* surface_reflectivity = nullptr);
 

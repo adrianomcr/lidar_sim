@@ -111,12 +111,12 @@ void SimulationSession::start(const SimulationConfig& config, const LidarModel& 
                               MotionMode mode, std::shared_ptr<const World> world,
                               std::shared_ptr<const TriangleMesh> mesh) {
   if (static_cast<bool>(world) == static_cast<bool>(mesh)) {
-    throw std::invalid_argument("Load a YAML world or a PLY mesh");
+    throw std::invalid_argument("Load a YAML world or a triangle mesh");
   }
   if (mesh) {
     std::string reason;
     if (!GpuMeshScanner::available(&reason)) {
-      throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason +
+      throw std::runtime_error("A triangle mesh is ray-cast on the GPU, and " + reason +
                                ". Use a YAML world instead.");
     }
   }
@@ -635,7 +635,9 @@ void SimulationSession::refreshCloudIfDisplayChanged() {
 
 void SimulationSession::ensureGpu() {
   if (mesh_ && !gpu_) {
-    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_);
+    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_, static_cast<float>(config_.lidar.default_reflectivity));
+  } else if (gpu_) {
+    gpu_->setDefaultReflectivity(static_cast<float>(config_.lidar.default_reflectivity));
   }
 }
 

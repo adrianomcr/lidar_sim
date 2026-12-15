@@ -72,6 +72,9 @@ struct SimulationConfig {
     bool disable_skew = false;
     /// Constant `intensity` field, used only when the model defines neither signal nor reflectivity.
     double intensity = 60.0;
+    /// ρ of a mesh hit that has no texture, face color, vertex color, or material color.
+    /// 1 is a 100% Lambertian target. Above 1 is a retroreflector.
+    double default_reflectivity = 1.0;
     int num_threads = 8;
     ReturnChannel signal;
     ReturnChannel reflectivity;

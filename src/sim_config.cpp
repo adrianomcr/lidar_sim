@@ -410,6 +410,12 @@ SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::stri
   }
   lidar.disable_skew = readBool(node, "disable_skew", path);
   lidar.intensity = readDouble(node, "intensity", path);
+  if (hasKey(node, "default_reflectivity")) {
+    lidar.default_reflectivity = readDouble(node, "default_reflectivity", path);
+  }
+  if (!(lidar.default_reflectivity >= 0.0) || !std::isfinite(lidar.default_reflectivity)) {
+    throw std::runtime_error("'" + path + "default_reflectivity' must be zero or positive");
+  }
   lidar.num_threads = readInt(node, "num_threads", path);
   lidar.initial_position = readVector3(node, "initial_position", path);
   lidar.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
@@ -633,6 +639,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  point_time: " << lidar.point_time << "\n\n";
   out << "  disable_skew: " << (lidar.disable_skew ? "true" : "false") << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";
+  out << "  default_reflectivity: " << formatNumber(lidar.default_reflectivity) << "\n";
   out << "  num_threads: " << lidar.num_threads << "\n\n";
   out << "  initial_position: " << formatVector(lidar.initial_position) << "\n";
   out << "  initial_rpy_deg: " << formatVector(lidar.initial_rpy_deg) << "\n\n";

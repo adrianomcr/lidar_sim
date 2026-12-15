@@ -1,6 +1,6 @@
 # lidar_sim
 
-Simulation of a LiDAR against a YAML world of geometric primitives, or a PLY triangle mesh. The simulator runs with no GPU. A YAML world is the scene to use on the CPU. A PLY mesh is ray-cast on the GPU and needs a CUDA toolkit when the package is built. Below an example for a Lidar with 64 rings and 1024 azimuth steps.
+Simulation of a LiDAR against a YAML world of geometric primitives, or a PLY or OBJ triangle mesh. The simulator runs with no GPU. A YAML world is the scene to use on the CPU. A triangle mesh is ray-cast on the GPU and needs a CUDA toolkit when the package is built. Below an example for a Lidar with 64 rings and 1024 azimuth steps.
 
 ![image](.images/example.png)
 
@@ -20,7 +20,7 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the motion parameters the ROS nodes use, and the Save icon writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`. LiDAR → Edit model changes a model, and Save model as writes it to a new file. Browse picks a YAML world or a PLY mesh, and the parameter file. The toolbar icons play the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. View → Decay is how long returns stay on screen in simulation seconds (0 keeps the latest scan). View → Color paints the points by height, in one flat color, or by a return field of the loaded model. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the motion parameters the ROS nodes use, and the Save icon writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`. LiDAR → Edit model changes a model, and Save model as writes it to a new file. Browse picks a YAML world or a PLY or OBJ mesh, and the parameter file. The toolbar icons play the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. View → Decay is how long returns stay on screen in simulation seconds (0 keeps the latest scan). View → Color paints the points by height, in one flat color, or by a return field of the loaded model. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
 ./build/lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml
@@ -31,7 +31,7 @@ Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in 
 
 YAML worlds in `config/worlds/` are ray-cast on the CPU. That is the recommended scene when there is no GPU, and it is what `example.launch` loads by default. Motion, skew, range limits and range noise are all available on this path. A machine with no NVIDIA driver and no CUDA toolkit builds and runs these worlds.
 
-A `.ply` file is a triangle mesh and is ray-cast on the GPU, with the same beams, skew, range limits and range noise. Opening one in a binary built without CUDA reports `this build has no CUDA toolkit`. A point cloud with no faces is rejected. The Docker image has no CUDA toolkit, so use a YAML world inside the container.
+A `.ply` or `.obj` file is a triangle mesh and is ray-cast on the GPU, with the same beams, skew, range limits, range noise and return strength. OBJ may include an MTL file and texture images. Colors and textures become reflectivity; a mesh with neither uses `default_reflectivity`. Opening one in a binary built without CUDA reports `this build has no CUDA toolkit`. A point cloud with no faces is rejected. The Docker image compiles meshes with CUDA 11.8; running one needs the NVIDIA container runtime and the host driver.
 
 ### Building with CUDA
 
@@ -67,7 +67,7 @@ catkin clean lidar_sim
 catkin build lidar_sim --cmake-args -DCMAKE_BUILD_TYPE=Release
 ```
 
-The configure log has to contain `lidar_sim: PLY meshes on CUDA`. `CUDA toolkit not found` means that shell still cannot run `nvcc`.
+The configure log has to contain `lidar_sim: triangle meshes on CUDA`. `CUDA toolkit not found` means that shell still cannot run `nvcc`.
 
 The default GPU targets are Pascal (`sm_61`), Ampere (`sm_86`), and PTX that the driver JIT-compiles onto newer cards. To name one architecture, pass it at configure time, and only an architecture this `nvcc` can emit (CUDA 11.5 cannot emit `sm_89`; the default PTX still runs there):
 
@@ -107,6 +107,8 @@ sudo apt install qtbase5-dev libgl1-mesa-dev libeigen3-dev libyaml-cpp-dev pkg-c
 
 That install happens inside the image, not on the host. Qt 5 is what Ubuntu 20.04 provides, so the image builds `lidar_sim_viewer` together with the ROS nodes.
 
+The same image installs CUDA 11.8 (the compiler and the runtime, not a driver) and CMake 3.27. Ubuntu 20.04's `nvidia-cuda-toolkit` package is CUDA 10.1, and the image's apt `cmake` is 3.16. That pair cannot build the GPU mesh path: CMake 3.16 has no `FindCUDAToolkit`, and CUDA 10.1 cannot compile `sm_86`. Do not install `nvidia-cuda-toolkit` in the container. The host NVIDIA driver is used at run time through the NVIDIA container runtime (`runtime: nvidia` in `docker-compose.yaml`). An RTX 4070 runs the compiled `sm_86` PTX.
+
 From the `lidar_sim` directory, build the image:
 
 ```bash
@@ -122,7 +124,7 @@ docker compose -f docker-compose.yaml run --rm --name lidar_sim lidar_sim bash
 
 The container is named `lidar_sim`. `./docker.sh -r` does the same, and `./docker.sh -e` opens another shell in it. `docker compose run` without `--name` ignores `container_name` and creates `lidar_sim-lidar_sim-run-<hash>`.
 
-Inside the container, `roslaunch lidar_sim example.launch` starts the simulation. The image has no CUDA toolkit, so keep the YAML world. A PLY mesh needs a host build that found `nvcc`, as in [Scenes](#scenes).
+Inside the container, `roslaunch lidar_sim example.launch` starts the simulation. A `.ply` or `.obj` world is ray-cast on the GPU when `nvidia-smi` sees the host GPU. A YAML world does not need it.
 
 The Dockerfile copies the package and compiles it while the image is built. `docker-compose.yaml` does not mount the source tree, so a container keeps the files from the image. After changing code, configuration, or the Dockerfile, rebuild the image before starting the container again:
 
@@ -144,7 +146,7 @@ Launch arguments:
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `world` | `config/worlds/hangar_airplane.yaml` | Scene. A YAML world is the CPU path. A `.ply` mesh needs a [CUDA build](#building-with-cuda) |
+| `world` | `config/worlds/hangar_airplane.yaml` | Scene. A YAML world is the CPU path. A `.ply` or `.obj` mesh needs a [CUDA build](#building-with-cuda) |
 | `lidar` | `ouster_os0_64` | LiDAR model: a file name in `config/lidars/`, without `.yaml` |
 | `lidar_file` | `config/lidars/<lidar>.yaml` | Path of any LiDAR model file; overrides `lidar` |
 | `params` | `config/params.yaml` | Parameters of all nodes |

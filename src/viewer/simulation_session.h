@@ -53,7 +53,7 @@ class SimulationSession {
 
   /// Builds the scanner and the motion model, then computes a scan at t = 0.
   /// The previous run is stopped only after construction succeeds.
-  /// A PLY `mesh` is ray-cast on the GPU. A YAML `world` stays on the CPU. Exactly one is set.
+  /// A PLY or OBJ `mesh` is ray-cast on the GPU. A YAML `world` stays on the CPU. Exactly one is set.
   /// @throws std::invalid_argument when the configuration is inconsistent.
   /// @throws std::runtime_error when a mesh was given and no GPU can cast it.
   void start(const SimulationConfig& config, const LidarModel& model, MotionMode mode,
@@ -105,7 +105,7 @@ class SimulationSession {
   MotionSample motionSample() const;
   /// Casts the revolution and returns the pose the cloud is expressed in.
   TimedPose scan();
-  /// Uploads the mesh on the simulation thread the first time a PLY scene is scanned.
+  /// Uploads the mesh on the simulation thread the first time a mesh scene is scanned.
   void ensureGpu();
   void publishLines();
   void setError(const std::string& message);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include <Eigen/Geometry>
 
@@ -16,16 +17,19 @@ const char* kVertexShader = R"(#version 330 core
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 color;
+layout(location = 3) in vec2 uv;
 uniform mat4 mvp;
 uniform float point_size;
 uniform float depth_bias;
 out vec3 v_normal;
 out vec3 v_color;
+out vec2 v_uv;
 void main() {
   gl_Position = mvp * vec4(position, 1.0);
   gl_Position.z -= depth_bias * gl_Position.w;
   v_normal = normal;
   v_color = color;
+  v_uv = uv;
   gl_PointSize = point_size;
 }
 )";
@@ -33,11 +37,14 @@ void main() {
 const char* kFragmentShader = R"(#version 330 core
 in vec3 v_normal;
 in vec3 v_color;
+in vec2 v_uv;
 uniform int lighting;
 uniform float alpha;
+uniform int use_texture;
+uniform sampler2D albedo;
 out vec4 frag_color;
 void main() {
-  vec3 color = v_color;
+  vec3 color = use_texture == 1 ? texture(albedo, v_uv).rgb : v_color;
   if (lighting == 1) {
     vec3 light = normalize(vec3(0.30, 0.45, 0.84));
     float shade = 0.38 + 0.62 * abs(dot(normalize(v_normal), light));
@@ -107,6 +114,11 @@ SceneView::~SceneView() {
     }
     glDeleteVertexArrays(1, &buffer->vao);
   }
+  destroyTextured();
+  if (dummy_texture_ != 0) {
+    glDeleteTextures(1, &dummy_texture_);
+    dummy_texture_ = 0;
+  }
   doneCurrent();
 }
 
@@ -115,8 +127,10 @@ void SceneView::setScene(SceneMesh mesh) {
   opaque_indices_ = std::move(mesh.opaque_indices);
   plane_vertices_ = std::move(mesh.plane_vertices);
   plane_indices_ = std::move(mesh.plane_indices);
+  textured_cpu_ = std::move(mesh.textured);
   opaque_dirty_ = true;
   planes_dirty_ = true;
+  textured_dirty_ = true;
   frameScene(mesh.bounds_min, mesh.bounds_max);
 }
 
@@ -200,6 +214,18 @@ void SceneView::initializeGL() {
   depth_bias_location_ = program_.uniformLocation("depth_bias");
   lighting_location_ = program_.uniformLocation("lighting");
   alpha_location_ = program_.uniformLocation("alpha");
+  use_texture_location_ = program_.uniformLocation("use_texture");
+  albedo_location_ = program_.uniformLocation("albedo");
+  program_.bind();
+  glUniform1i(albedo_location_, 0);
+  program_.release();
+
+  const unsigned char white[3] = {255, 255, 255};
+  glGenTextures(1, &dummy_texture_);
+  glBindTexture(GL_TEXTURE_2D, dummy_texture_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 1, 1, 0, GL_RGB, GL_UNSIGNED_BYTE, white);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
   createBuffer(opaque_, true);
   createBuffer(planes_, true);
@@ -234,6 +260,73 @@ void SceneView::createBuffer(Buffer& buffer, bool indexed) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer.ebo);
   }
   glBindVertexArray(0);
+}
+
+void SceneView::createTexturedBuffer(Buffer& buffer) {
+  buffer.indexed = true;
+  glGenVertexArrays(1, &buffer.vao);
+  glGenBuffers(1, &buffer.vbo);
+  glGenBuffers(1, &buffer.ebo);
+  glBindVertexArray(buffer.vao);
+  glBindBuffer(GL_ARRAY_BUFFER, buffer.vbo);
+  const int stride = 8 * static_cast<int>(sizeof(float));
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
+  glEnableVertexAttribArray(3);
+  glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer.ebo);
+  glBindVertexArray(0);
+}
+
+void SceneView::destroyTextured() {
+  for (TexturedGpu& part : textured_gpu_) {
+    if (part.texture != 0) {
+      glDeleteTextures(1, &part.texture);
+    }
+    glDeleteBuffers(1, &part.geometry.vbo);
+    glDeleteBuffers(1, &part.geometry.ebo);
+    glDeleteVertexArrays(1, &part.geometry.vao);
+  }
+  textured_gpu_.clear();
+}
+
+void SceneView::uploadTextured() {
+  destroyTextured();
+  textured_gpu_.reserve(textured_cpu_.size());
+  for (const TexturedSurface& surface : textured_cpu_) {
+    if (surface.width <= 0 || surface.height <= 0 || surface.indices.empty()) {
+      continue;
+    }
+    const auto bytes = static_cast<std::size_t>(surface.width) * static_cast<std::size_t>(surface.height) * 3;
+    if (surface.rgb.size() != bytes) {
+      continue;
+    }
+    TexturedGpu part;
+    createTexturedBuffer(part.geometry);
+    upload(part.geometry, surface.vertices, &surface.indices);
+
+    std::vector<unsigned char> upright(surface.rgb.size());
+    const int stride = surface.width * 3;
+    for (int row = 0; row < surface.height; ++row) {
+      std::memcpy(upright.data() + static_cast<std::size_t>(surface.height - 1 - row) * static_cast<std::size_t>(stride),
+                  surface.rgb.data() + static_cast<std::size_t>(row) * static_cast<std::size_t>(stride),
+                  static_cast<std::size_t>(stride));
+    }
+    glGenTextures(1, &part.texture);
+    glBindTexture(GL_TEXTURE_2D, part.texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, surface.width, surface.height, 0, GL_RGB, GL_UNSIGNED_BYTE,
+                 upright.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    textured_gpu_.push_back(part);
+  }
+  glBindTexture(GL_TEXTURE_2D, dummy_texture_);
 }
 
 void SceneView::upload(Buffer& buffer, const std::vector<float>& vertices,
@@ -306,6 +399,10 @@ void SceneView::paintGL() {
     upload(planes_, plane_vertices_, &plane_indices_);
     planes_dirty_ = false;
   }
+  if (textured_dirty_) {
+    uploadTextured();
+    textured_dirty_ = false;
+  }
   if (points_dirty_) {
     upload(points_, point_vertices_, nullptr);
     points_dirty_ = false;
@@ -336,12 +433,22 @@ void SceneView::paintGL() {
   glUniform1f(depth_bias_location_, 0.0f);
   glUniform1i(lighting_location_, 1);
   glUniform1f(alpha_location_, 1.0f);
+  glUniform1i(use_texture_location_, 0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, dummy_texture_);
 
   if (show_world_) {
     if (polygon_mode_ != nullptr) {
       polygon_mode_(GL_FRONT_AND_BACK, wireframe_ ? GL_LINE : GL_FILL);
     }
     draw(opaque_, GL_TRIANGLES);
+    for (const TexturedGpu& part : textured_gpu_) {
+      glUniform1i(use_texture_location_, 1);
+      glBindTexture(GL_TEXTURE_2D, part.texture);
+      draw(part.geometry, GL_TRIANGLES);
+    }
+    glUniform1i(use_texture_location_, 0);
+    glBindTexture(GL_TEXTURE_2D, dummy_texture_);
     if (polygon_mode_ != nullptr) {
       polygon_mode_(GL_FRONT_AND_BACK, GL_FILL);
     }
