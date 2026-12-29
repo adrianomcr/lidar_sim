@@ -30,6 +30,8 @@ struct PrimitiveSpec {
   double radius = 0.0;                                ///< Sphere and cylinder [m].
   double slope = 0.0;                                 ///< Cone.
   Eigen::Vector3d size = Eigen::Vector3d::Zero();     ///< Ellipsoid semi-axes [m].
+  /// 1 is a 100% Lambertian target. Above 1 is a retroreflector. Defaults to 1.
+  double reflectivity = 1.0;
   std::vector<Constraint> constraints;
 };
 

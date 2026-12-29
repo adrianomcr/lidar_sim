@@ -21,6 +21,13 @@ class World {
   /// @param direction Unit ray direction in the world frame.
   double castRay(const Eigen::Vector3d& origin, const Eigen::Vector3d& direction) const;
 
+  /// Closest hit. `reflectivity` is 1 for a 100% Lambertian surface, and is unused on a miss.
+  struct RayHit {
+    double distance = kNoHit;
+    double reflectivity = 1.0;
+  };
+  RayHit closestHit(const Eigen::Vector3d& origin, const Eigen::Vector3d& direction) const;
+
   std::size_t size() const { return primitives_.size(); }
 
  private:

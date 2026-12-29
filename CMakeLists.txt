@@ -44,6 +44,15 @@ if(LIDAR_SIM_WITH_CUDA)
   include(CheckLanguage)
   check_language(CUDA)
   if(CMAKE_CUDA_COMPILER)
+    # FindCUDAToolkit and the "61-real" architecture list need CMake 3.18. Ubuntu 20.04's
+    # cmake package is 3.16, and its nvidia-cuda-toolkit is CUDA 10.1, which also cannot
+    # compile sm_86. The Docker image installs CMake 3.27 and CUDA 11.8 instead.
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+      message(FATAL_ERROR
+        "nvcc is ${CMAKE_CUDA_COMPILER}, but CMake ${CMAKE_VERSION} is too old to build the GPU "
+        "mesh path. Install CMake >= 3.18 and a CUDA toolkit that can compile sm_86 (11.1 or "
+        "newer). Do not use Ubuntu 20.04's nvidia-cuda-toolkit package.")
+    endif()
     # sm_61 runs on Pascal (Quadro P4000). compute_86 PTX is JIT-compiled onto newer GPUs,
     # including Ada 8.9, which this check accepts even when nvcc cannot emit that cubin.
     if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "")
@@ -52,7 +61,7 @@ if(LIDAR_SIM_WITH_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
     set(LIDAR_SIM_HAS_CUDA ON)
-    message(STATUS "lidar_sim: PLY meshes on CUDA, architectures: ${CMAKE_CUDA_ARCHITECTURES}")
+    message(STATUS "lidar_sim: triangle meshes on CUDA, architectures: ${CMAKE_CUDA_ARCHITECTURES}")
   else()
     message(STATUS "lidar_sim: CUDA toolkit not found; PLY meshes are unavailable")
   endif()
@@ -104,7 +113,9 @@ if(LIDAR_SIM_HAS_CUDA)
   target_link_libraries(lidar_sim_core PUBLIC CUDA::cudart)
 endif()
 target_include_directories(lidar_sim_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_include_directories(lidar_sim_core PRIVATE ${YAML_CPP_INCLUDE_DIRS})
+target_include_directories(lidar_sim_core PRIVATE
+  ${YAML_CPP_INCLUDE_DIRS}
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
 target_link_directories(lidar_sim_core PUBLIC ${YAML_CPP_LIBRARY_DIRS})
 target_link_libraries(lidar_sim_core PUBLIC ${YAML_CPP_LIBRARIES} Threads::Threads)
 
@@ -112,6 +123,8 @@ add_executable(mesh_scan_test src/mesh_scan_test.cpp)
 target_link_libraries(mesh_scan_test PRIVATE lidar_sim_core)
 add_executable(drone_flight_test src/drone_flight_test.cpp)
 target_link_libraries(drone_flight_test PRIVATE lidar_sim_core)
+add_executable(return_channel_test src/return_channel_test.cpp)
+target_link_libraries(return_channel_test PRIVATE lidar_sim_core)
 if(TARGET Eigen3::Eigen)
   target_link_libraries(lidar_sim_core PUBLIC Eigen3::Eigen)
 else()

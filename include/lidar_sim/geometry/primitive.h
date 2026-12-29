@@ -27,6 +27,10 @@ class Primitive {
 
   void addPlaneConstraint(const PlaneConstraint& constraint) { constraints_.push_back(constraint); }
 
+  /// 1 is a 100% Lambertian target. Above 1 is a retroreflector.
+  void setReflectivity(double reflectivity) { reflectivity_ = reflectivity; }
+  double reflectivity() const { return reflectivity_; }
+
   /// Distance along the ray to the closest visible hit, or kNoHit.
   /// @param origin    Ray origin in the world frame.
   /// @param direction Unit ray direction in the world frame.
@@ -47,6 +51,7 @@ class Primitive {
   Eigen::Vector3d center_;
   Eigen::Matrix3d world_to_local_;
   std::vector<PlaneConstraint> constraints_;
+  double reflectivity_ = 1.0;
 };
 
 }  // namespace lidar_sim

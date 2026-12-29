@@ -5,6 +5,9 @@
 #include <cmath>
 #include <utility>
 
+#include "lidar_sim/math_utils.h"
+#include "lidar_sim/return_channel.h"
+
 namespace lidar_sim {
 namespace {
 
@@ -75,18 +78,46 @@ void heightColor(float z, bool ready, float z_min, float z_max, float fade, floa
 
 }  // namespace
 
+std::vector<SimulationSession::PointColorField> SimulationSession::pointColorFields(
+    const LidarModel& model) {
+  std::vector<PointColorField> fields;
+  auto add = [&](std::string name, PointColorField::Kind kind, double minimum, double maximum) {
+    PointColorField field;
+    field.name = std::move(name);
+    field.kind = kind;
+    field.minimum = static_cast<float>(minimum);
+    field.maximum = static_cast<float>(maximum);
+    fields.push_back(std::move(field));
+  };
+  if (model.signal.enabled) {
+    add(model.signal.field, PointColorField::Kind::Signal, model.signal.minimum, model.signal.maximum);
+  }
+  if (model.reflectivity.enabled) {
+    add(model.reflectivity.field, PointColorField::Kind::Reflectivity, model.reflectivity.minimum,
+        model.reflectivity.maximum);
+  }
+  if (model.publish_ring) {
+    add("ring", PointColorField::Kind::Ring, 0.0, std::max(0, model.num_rings - 1));
+  }
+  add("distance", PointColorField::Kind::Distance, model.min_range, model.max_range);
+  add("azimuth", PointColorField::Kind::Azimuth, 0.0, 2.0 * M_PI);
+  const double period = model.scan_rate > 0.0 ? 1.0 / model.scan_rate : 0.1;
+  add("time", PointColorField::Kind::Time, 0.0, period);
+  return fields;
+}
+
 SimulationSession::~SimulationSession() { stop(); }
 
 void SimulationSession::start(const SimulationConfig& config, const LidarModel& model,
                               MotionMode mode, std::shared_ptr<const World> world,
                               std::shared_ptr<const TriangleMesh> mesh) {
   if (static_cast<bool>(world) == static_cast<bool>(mesh)) {
-    throw std::invalid_argument("Load a YAML world or a PLY mesh");
+    throw std::invalid_argument("Load a YAML world or a triangle mesh");
   }
   if (mesh) {
     std::string reason;
     if (!GpuMeshScanner::available(&reason)) {
-      throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason +
+      throw std::runtime_error("A triangle mesh is ray-cast on the GPU, and " + reason +
                                ". Use a YAML world instead.");
     }
   }
@@ -122,8 +153,10 @@ void SimulationSession::start(const SimulationConfig& config, const LidarModel& 
   trail_.clear();
   returns_.clear();
   scans_.clear();
+  color_fields_ = pointColorFields(model);
   z_ready_ = false;
   applied_decay_ = -1.0;
+  applied_color_ = -1;
   playing_ = false;
   reset_requested_ = false;
   stop_ = false;
@@ -155,6 +188,8 @@ void SimulationSession::setSpeed(double speed) { speed_ = std::max(0.05, speed);
 
 void SimulationSession::setPointDecay(double seconds) { point_decay_ = std::max(0.0, seconds); }
 
+void SimulationSession::setPointColor(int choice) { color_choice_ = std::max(0, choice); }
+
 void SimulationSession::resetTime() { reset_requested_ = true; }
 
 void SimulationSession::setDroneGoal(const Waypoint& goal) {
@@ -168,6 +203,12 @@ void SimulationSession::clearDroneGoal() {
   std::lock_guard<std::mutex> lock(mutex_);
   goal_enabled_ = false;
   ++goal_revision_;
+}
+
+void SimulationSession::setDroneWaypoints(std::vector<WaypointSpec> waypoints) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  pending_waypoints_ = std::move(waypoints);
+  ++waypoint_revision_;
 }
 
 void SimulationSession::setSink(std::shared_ptr<SimulationSink> sink) {
@@ -237,6 +278,39 @@ bool SimulationSession::applyDroneGoal(bool force) {
   return true;
 }
 
+bool SimulationSession::applyDroneWaypoints() {
+  std::vector<WaypointSpec> specs;
+  std::uint64_t revision = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    revision = waypoint_revision_;
+    if (revision == applied_waypoint_revision_) {
+      return false;
+    }
+    specs = pending_waypoints_;
+  }
+  applied_waypoint_revision_ = revision;
+  if (specs.empty() || !drone_) {
+    return false;
+  }
+  std::vector<Waypoint> mission;
+  mission.reserve(specs.size());
+  for (const WaypointSpec& spec : specs) {
+    Waypoint waypoint;
+    waypoint.hold = spec.hold;
+    waypoint.position = spec.position;
+    waypoint.yaw = degToRad(spec.yaw_deg);
+    mission.push_back(waypoint);
+  }
+  try {
+    drone_->setMission(std::move(mission));
+  } catch (const std::exception&) {
+    return false;
+  }
+  config_.drone.waypoints = std::move(specs);
+  return true;
+}
+
 SimulationSession::Snapshot SimulationSession::snapshotFor(std::uint64_t point_revision,
                                                            std::uint64_t line_revision) const {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -285,8 +359,10 @@ void SimulationSession::threadMain() {
   double sim_anchor = 0.0;
 
   while (!stop_) {
-    refreshCloudIfDecayChanged();
-    if (applyDroneGoal() && !playing_) {
+    refreshCloudIfDisplayChanged();
+    const bool goal_changed = applyDroneGoal();
+    const bool waypoints_changed = applyDroneWaypoints();
+    if ((goal_changed || waypoints_changed) && !playing_) {
       publishLines();
     }
     if (reset_requested_.exchange(false)) {
@@ -448,6 +524,7 @@ void SimulationSession::storeScan(const Eigen::Vector3d& position,
   StoredScan stored;
   stored.time = sim_time_;
   stored.xyz.reserve(returns_.size() * 3);
+  stored.values.reserve(returns_.size() * color_fields_.size());
   const Eigen::Matrix3d rotation = orientation.toRotationMatrix();
   for (const LidarReturn& hit : returns_) {
     if (!hit.valid) {
@@ -466,6 +543,33 @@ void SimulationSession::storeScan(const Eigen::Vector3d& position,
     stored.xyz.push_back(static_cast<float>(world.x()));
     stored.xyz.push_back(static_cast<float>(world.y()));
     stored.xyz.push_back(z);
+    const double rho = hit.surface_reflectivity;
+    for (const PointColorField& field : color_fields_) {
+      float value = 0.0f;
+      switch (field.kind) {
+        case PointColorField::Kind::Distance:
+          value = hit.distance;
+          break;
+        case PointColorField::Kind::Azimuth:
+          value = hit.azimuth;
+          break;
+        case PointColorField::Kind::Time:
+          value = static_cast<float>(hit.time);
+          break;
+        case PointColorField::Kind::Ring:
+          value = static_cast<float>(hit.ring);
+          break;
+        case PointColorField::Kind::Signal:
+          value = static_cast<float>(
+              channelValue(config_.lidar.signal, rho, hit.distance, true));
+          break;
+        case PointColorField::Kind::Reflectivity:
+          value = static_cast<float>(
+              channelValue(config_.lidar.reflectivity, rho, hit.distance, false));
+          break;
+      }
+      stored.values.push_back(value);
+    }
   }
   scans_.push_back(std::move(stored));
 }
@@ -487,6 +591,35 @@ void SimulationSession::composePoints(std::vector<float>& points, int& count) {
   for (const StoredScan& scan : scans_) {
     count += static_cast<int>(scan.xyz.size() / 3);
   }
+  const int choice = color_choice_.load();
+  const int field_index = choice - 2;
+  const bool by_field = field_index >= 0 && field_index < static_cast<int>(color_fields_.size());
+  const int field_count = static_cast<int>(color_fields_.size());
+  // Blue is the smallest value kept on screen, red the largest. The model's storage range is not
+  // the color scale: an Ouster reflectivity of 561 would otherwise sit next to a maximum of 65535.
+  float value_min = 0.0f;
+  float value_max = 0.0f;
+  bool value_ready = false;
+  auto fieldValue = [&](const StoredScan& scan, int point) {
+    const std::size_t value_index = static_cast<std::size_t>(point * field_count + field_index);
+    return value_index < scan.values.size() ? scan.values[value_index] : 0.0f;
+  };
+  if (by_field) {
+    for (const StoredScan& scan : scans_) {
+      const int points_in_scan = static_cast<int>(scan.xyz.size() / 3);
+      for (int point = 0; point < points_in_scan; ++point) {
+        const float value = fieldValue(scan, point);
+        if (!value_ready) {
+          value_min = value;
+          value_max = value;
+          value_ready = true;
+        } else {
+          value_min = std::min(value_min, value);
+          value_max = std::max(value_max, value);
+        }
+      }
+    }
+  }
   points.clear();
   points.reserve(static_cast<std::size_t>(count) * 9);
   for (const StoredScan& scan : scans_) {
@@ -495,11 +628,22 @@ void SimulationSession::composePoints(std::vector<float>& points, int& count) {
       const double age = std::max(0.0, now - scan.time);
       fade = static_cast<float>(std::clamp(1.0 - age / decay, 0.0, 1.0));
     }
-    for (std::size_t i = 0; i + 2 < scan.xyz.size(); i += 3) {
+    const int points_in_scan = static_cast<int>(scan.xyz.size() / 3);
+    for (int point = 0; point < points_in_scan; ++point) {
+      const std::size_t i = static_cast<std::size_t>(point) * 3;
       float red = 1.0f;
       float green = 1.0f;
       float blue = 1.0f;
-      heightColor(scan.xyz[i + 2], z_ready_, z_min_, z_max_, fade, red, green, blue);
+      if (choice == 1) {
+        red = 0.92f * fade;
+        green = 0.93f * fade;
+        blue = 0.95f * fade;
+      } else if (by_field) {
+        heightColor(fieldValue(scan, point), value_ready, value_min, value_max, fade, red, green,
+                    blue);
+      } else {
+        heightColor(scan.xyz[i + 2], z_ready_, z_min_, z_max_, fade, red, green, blue);
+      }
       points.push_back(scan.xyz[i]);
       points.push_back(scan.xyz[i + 1]);
       points.push_back(scan.xyz[i + 2]);
@@ -512,11 +656,14 @@ void SimulationSession::composePoints(std::vector<float>& points, int& count) {
     }
   }
   applied_decay_ = decay;
+  applied_color_ = choice;
 }
 
-void SimulationSession::refreshCloudIfDecayChanged() {
+void SimulationSession::refreshCloudIfDisplayChanged() {
   const double decay = std::max(0.0, point_decay_.load());
-  if (scans_.empty() || std::abs(decay - applied_decay_) <= 1e-9) {
+  const int color = color_choice_.load();
+  if (scans_.empty() ||
+      (std::abs(decay - applied_decay_) <= 1e-9 && color == applied_color_)) {
     return;
   }
   std::vector<float> points;
@@ -530,7 +677,9 @@ void SimulationSession::refreshCloudIfDecayChanged() {
 
 void SimulationSession::ensureGpu() {
   if (mesh_ && !gpu_) {
-    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_);
+    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_, static_cast<float>(config_.lidar.default_reflectivity));
+  } else if (gpu_) {
+    gpu_->setDefaultReflectivity(static_cast<float>(config_.lidar.default_reflectivity));
   }
 }
 
@@ -661,12 +810,18 @@ std::vector<float> SimulationSession::makePathLines(const Eigen::Vector3d& posit
   }
   if (drone_) {
     const Waypoint& target = drone_->target();
-    for (const WaypointSpec& waypoint : config_.drone.waypoints) {
-      const bool active = !drone_->hasGoal() && std::abs(waypoint.time - target.time) < 1e-9;
-      if (active) {
-        addCross(lines, waypoint.position, 0.75, 1.0f, 0.86f, 0.25f);
+    const int active = drone_->missionIndex();
+    for (int i = 0; i < static_cast<int>(config_.drone.waypoints.size()); ++i) {
+      const WaypointSpec& waypoint = config_.drone.waypoints[static_cast<std::size_t>(i)];
+      if (i > 0) {
+        addLine(lines, config_.drone.waypoints[static_cast<std::size_t>(i - 1)].position,
+                waypoint.position, 0.72f, 0.62f, 0.48f);
+      }
+      const bool current = !drone_->hasGoal() && i == active;
+      if (current) {
+        addCross(lines, waypoint.position, 0.45, 1.0f, 0.86f, 0.25f);
       } else {
-        addCross(lines, waypoint.position, 0.35, 0.95f, 0.38f, 0.30f);
+        addCross(lines, waypoint.position, 0.28, 0.95f, 0.55f, 0.28f);
       }
     }
     if (drone_->hasGoal()) {

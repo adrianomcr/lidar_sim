@@ -16,10 +16,11 @@ DeviceScene* uploadScene(const float* triangles, const int* indices, const float
 
 void freeScene(DeviceScene* scene);
 
-/// One distance per ray. Ray `i` leaves `origins[column]` along `rotations[column] * directions[i]`,
-/// with `column = i / n_rings`. Distances are in direction units; a miss is negative.
+/// One hit per ray. Ray `i` leaves `origins[column]` along `rotations[column] * directions[i]`,
+/// with `column = i / n_rings`. Distances are in direction units; a miss is negative and
+/// `hit_triangle` is -1. `bary_u` and `bary_v` are the weights of the second and third corners.
 void castScene(DeviceScene* scene, const float* origins, const float* rotations, const float* directions,
-               int n_columns, int n_rings, float* ranges);
+               int n_columns, int n_rings, float* ranges, float* bary_u, float* bary_v, int* hit_triangle);
 
 }  // namespace gpu_detail
 }  // namespace lidar_sim

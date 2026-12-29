@@ -204,8 +204,7 @@ Take-off happens once. The climb ends for good when the drone reaches
 It is skipped when the target is below that altitude, which a vertical climb would never reach.
 
 A goal set with `setGoal(waypoint)` ends take-off: from the next step the controller flies to it
-at any time and height. `clearGoal()` hands back to the mission waypoint active at the current
-time, still in flight. The goal is how the viewer knobs, the `drone_goal` topic and the RViz
+at any time and height. `clearGoal()` hands back to the current mission waypoint, still in flight. The goal is how the viewer knobs, the `drone_goal` topic and the RViz
 marker move the drone ([live goal](#live-goal)).
 
 The IMU uses the specific force of the thrust, $f = R(q)\thinspace(0, 0, T)$. Drag is not included, a
@@ -213,23 +212,28 @@ simplification kept from the original simulator.
 
 ### Waypoint mission
 
-`WaypointMission` holds waypoints $(\tau_j, p_j, \psi_j)$ with strictly increasing times. At time
-$t$ the target is the last waypoint with $\tau_j < t$, or the first one if there is none. Times
-count from the start of the node, hover included. The default mission in `config/params.yaml`:
+`WaypointMission` holds waypoints $(p_j, \psi_j, h_j)$ in order. The first is the target from the
+start. After take-off, a waypoint counts as reached when the drone is within `arrival_distance`
+(default 0.5 m). It then waits `hold` seconds, $h_j$, and switches to the next. The last waypoint
+is never left, so its hold does not matter. The wait does not run during the hover: the drone is
+still at the initial pose then. The default mission in `config/params.yaml` holds 5 s at each point:
 
-| From $t$ [s] | Position [m] | Yaw [deg] |
-| --- | --- | --- |
-| 10 | (0, 0, 6) | 0 |
-| 30 | (8, 5, 5) | 15 |
-| 50 | (−8, 5, 5) | 30 |
-| 70 | (−8, −5, 5) | 45 |
-| 90 | (8, −5, 5) | 60 |
-| 110 | (0, 0, 7) | 75 |
+| Order | Position [m] | Yaw [deg] | Hold [s] |
+| --- | --- | --- | --- |
+| 1 | (0, 0, 6) | 0 | 5 |
+| 2 | (8, 5, 5) | 15 | 5 |
+| 3 | (−8, 5, 5) | 30 | 5 |
+| 4 | (−8, −5, 5) | 45 | 5 |
+| 5 | (8, −5, 5) | 60 | 5 |
+| 6 | (0, 0, 7) | 75 | 5 |
 
 ### Live goal
 
-The mission can be replaced at run time by one goal: a position and a yaw. The waypoint `time`
-is ignored.
+The mission can be replaced at run time by one goal: a position and a yaw. The waypoint `hold`
+is ignored. In the viewer, the selected waypoint has a frame like the RViz goal marker: red, green and blue
+axes, each with an arrow on both ends, and a ring for yaw. Hold Shift and drag the frame. A plain
+left drag orbits. Checking the goal puts that same frame on the goal. Insert adds a waypoint at
+the selected row instead of only at the end.
 
 - **Viewer**: in Drone mode, check "Fly to this goal instead of the waypoints" in the Goal box,
   then move the X, Y, Z sliders and the yaw dial. They start at the current target and act at

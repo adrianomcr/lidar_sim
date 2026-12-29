@@ -8,19 +8,20 @@
 namespace lidar_sim {
 
 struct Waypoint {
-  double time = 0.0;  ///< Mission time after which this waypoint becomes the target [s].
+  double hold = 0.0;  ///< Seconds to stay after arrival, before the next waypoint.
   Eigen::Vector3d position = Eigen::Vector3d::Zero();  ///< World frame [m].
   double yaw = 0.0;                                     ///< Heading to hold [rad].
 };
 
-/// Time-scheduled list of waypoints. The first waypoint is active from the start; each later one
-/// replaces it once the mission time exceeds its `time`.
+/// Ordered list of waypoints. The drone advances when it has arrived and waited `hold` seconds;
+/// this class only stores and checks the list.
 class WaypointMission {
  public:
-  /// @throws std::invalid_argument if the list is empty or the times are not increasing.
+  /// @throws std::invalid_argument if the list is empty or a hold is negative.
   explicit WaypointMission(std::vector<Waypoint> waypoints);
 
-  const Waypoint& activeWaypoint(double t) const;
+  int size() const { return static_cast<int>(waypoints_.size()); }
+  const Waypoint& at(int index) const;
 
  private:
   std::vector<Waypoint> waypoints_;

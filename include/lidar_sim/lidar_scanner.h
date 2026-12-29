@@ -8,6 +8,7 @@
 
 #include <Eigen/Geometry>
 
+#include "lidar_sim/return_channel.h"
 #include "lidar_sim/world.h"
 
 namespace lidar_sim {
@@ -31,8 +32,14 @@ struct LidarConfig {
   double azimuth_offset = M_PI;
   /// When set, every beam is cast from the pose at time 0 and every point time is 0.
   bool disable_skew = false;
-  float intensity = 60.0f;        ///< Intensity assigned to every return.
+  float intensity = 60.0f;        ///< Constant intensity when the model defines no return channel.
   int num_threads = 1;            ///< Worker threads used to cast the rays.
+  /// Raw return, before the range correction. Empty `field` means the model does not publish it.
+  ReturnChannel signal;
+  /// Return corrected for distance. Empty `field` means the model does not publish it.
+  ReturnChannel reflectivity;
+  /// Publish field `ring` as uint16 (PointField datatype 4).
+  bool publish_ring = true;
 };
 
 /// Sensor pose in the world at one instant of a revolution.
@@ -56,6 +63,8 @@ struct LidarReturn {
   /// ends as it returns there. A beam aimed straight ahead still has azimuth 0.
   float azimuth = 0.0f;
   float intensity = 0.0f;
+  /// Hit surface: 1 is a 100% Lambertian target, above 1 is a retroreflector. A mesh uses 1.
+  float surface_reflectivity = 1.0f;
   std::uint16_t ring = 0;  ///< Beam index, 0 is the lowest beam.
   double time = 0.0;       ///< Firing time of this beam, from the start of the revolution [s].
 };
@@ -113,7 +122,9 @@ class LidarScanner {
 
   /// Fills one return per beam from a geometric range. A range outside
   /// `(min_range, max_range)`, including a miss, is invalid. Range noise is applied here.
-  void writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns);
+  /// `surface_reflectivity`, when set, is the ρ of each hit. A null pointer uses 1.
+  void writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns,
+                    const std::vector<double>* surface_reflectivity = nullptr);
 
  private:
   void permuteRangeNoise();
@@ -123,7 +134,8 @@ class LidarScanner {
                    std::vector<LidarReturn>& returns);
 
   void castRings(const World& world, const std::vector<FiringColumn>& columns, int first_ring,
-                 int last_ring, std::vector<double>& ranges) const;
+                 int last_ring, std::vector<double>& ranges,
+                 std::vector<double>& reflectivities) const;
 
   LidarConfig config_;
   /// One Gaussian sample per beam, drawn at construction. Each scan shuffles it.

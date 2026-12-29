@@ -16,6 +16,7 @@
 #include "lidar_sim/world.h"
 #include "simulation_session.h"
 
+class QActionGroup;
 class QCheckBox;
 class QComboBox;
 class QDial;
@@ -24,6 +25,7 @@ class QGroupBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QPushButton;
 class QSlider;
 class QToolButton;
@@ -79,7 +81,7 @@ class MainWindow : public QMainWindow {
   void validate(const SimulationConfig& config, const LidarModel& model) const;
   void applyScene(const std::shared_ptr<const World>& world,
                   const std::shared_ptr<const TriangleMesh>& mesh);
-  /// Reads a YAML world or a PLY mesh, applies it and draws it.
+  /// Reads a YAML world or a PLY or OBJ mesh, applies it and draws it.
   void openScene(const QString& path);
   void reloadWorld();
   /// Lists the model files of `directory` in the LiDAR box, plus `selected` if it is elsewhere.
@@ -98,7 +100,14 @@ class MainWindow : public QMainWindow {
   void markDirty();
   /// An asterisk on Apply while the form differs from the running view.
   void showApplyPending(bool pending);
+  /// Height, Flat, then the fields `model` publishes.
+  void rebuildColorMenu(const LidarModel& model);
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
+  /// Sends the table to the running drone and redraws the 3D handles.
+  void pushWaypoints();
+  void refreshWaypointHandles();
+  /// Inserts a waypoint at `row`, shifting the later ones down. `row == count` appends.
+  void insertWaypoint(int row);
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
   void setGoalEnabled(bool enabled);
@@ -123,6 +132,8 @@ class MainWindow : public QMainWindow {
   QToolButton* apply_button_ = nullptr;
   QToolButton* play_button_ = nullptr;
   QToolButton* pause_button_ = nullptr;
+  QMenu* color_menu_ = nullptr;
+  QActionGroup* color_group_ = nullptr;
   QComboBox* speed_ = nullptr;
   QSlider* point_size_ = nullptr;
   QDoubleSpinBox* point_decay_ = nullptr;
@@ -141,6 +152,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* azimuth_offset_ = nullptr;
   QCheckBox* disable_skew_ = nullptr;
   QDoubleSpinBox* intensity_ = nullptr;
+  QDoubleSpinBox* default_reflectivity_ = nullptr;
   QSpinBox* num_threads_ = nullptr;
   QDoubleSpinBox* lidar_x_ = nullptr;
   QDoubleSpinBox* lidar_y_ = nullptr;
@@ -193,6 +205,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* attitude_gain_ = nullptr;
   QDoubleSpinBox* max_thrust_ = nullptr;
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
+  QDoubleSpinBox* arrival_distance_ = nullptr;
   ImuForm drone_imu_;
 
   QCheckBox* goal_enabled_ = nullptr;

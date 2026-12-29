@@ -21,9 +21,9 @@ void expect(bool ok, const std::string& message) {
 
 constexpr double kRate = 120.0;
 
-lidar_sim::Waypoint waypoint(double time, double x, double y, double z, double yaw_deg) {
+lidar_sim::Waypoint waypoint(double hold, double x, double y, double z, double yaw_deg) {
   lidar_sim::Waypoint w;
-  w.time = time;
+  w.hold = hold;
   w.position = Eigen::Vector3d(x, y, z);
   w.yaw = yaw_deg * M_PI / 180.0;
   return w;
@@ -87,30 +87,40 @@ void testDefaultTakeOff() {
 }
 
 void testMissionBelowClimbAltitude() {
-  lidar_sim::DroneSimulator drone(droneConfig(
-      {waypoint(0.0, 10.0, 0.0, 3.0, 0.0), waypoint(30.0, 10.0, 10.0, 3.0, 0.0)}));
-  fly(drone, 0.0, 30.0);
-  expect(distance(drone, Eigen::Vector3d(10.0, 0.0, 3.0)) < 0.1,
-         "drone should reach a waypoint lower than the climb altitude");
-  fly(drone, 30.0, 60.0);
-  expect(distance(drone, Eigen::Vector3d(10.0, 10.0, 3.0)) < 0.1,
-         "drone should fly between waypoints lower than the climb altitude");
+  const Eigen::Vector3d first(10.0, 0.0, 3.0);
+  const Eigen::Vector3d second(10.0, 10.0, 3.0);
+  lidar_sim::DroneSimulator drone(
+      droneConfig({waypoint(4.0, first.x(), first.y(), first.z(), 0.0),
+                   waypoint(0.0, second.x(), second.y(), second.z(), 0.0)}));
+  double arrived = -1.0;
+  bool left_during_hold = false;
+  bool reached_second = false;
+  fly(drone, 0.0, 80.0, [&](lidar_sim::DroneSimulator& d, double t) {
+    if (arrived < 0.0 && distance(d, first) <= 0.5) {
+      arrived = t;
+    }
+    if (arrived > 0.0 && t > arrived + 1.0 && t < arrived + 3.5 && distance(d, first) > 1.0) {
+      left_during_hold = true;
+    }
+    if (arrived > 0.0 && t > arrived + 30.0 && distance(d, second) < 0.5) {
+      reached_second = true;
+    }
+  });
+  expect(arrived > 0.0, "drone should reach a waypoint lower than the climb altitude");
+  expect(!left_during_hold, "drone should stay at a waypoint for its hold");
+  expect(reached_second, "drone should fly to the next waypoint after the hold");
 }
 
 void testDescentAfterTakeOff() {
   lidar_sim::DroneSimulator drone(droneConfig({waypoint(0.0, -10.0, 10.0, 10.0, -90.0),
-                                               waypoint(20.0, 0.0, 10.0, 3.0, 0.0),
-                                               waypoint(40.0, 10.0, 0.0, 3.0, 90.0)}));
+                                               waypoint(0.0, 0.0, 10.0, 3.0, 0.0),
+                                               waypoint(0.0, 10.0, 0.0, 3.0, 90.0)}));
   double max_speed = 0.0;
-  fly(drone, 0.0, 40.0, [&](lidar_sim::DroneSimulator& d, double) {
+  fly(drone, 0.0, 90.0, [&](lidar_sim::DroneSimulator& d, double) {
     max_speed = std::max(max_speed, d.state().velocity.norm());
   });
-  expect(distance(drone, Eigen::Vector3d(0.0, 10.0, 3.0)) < 0.1,
-         "drone should hold a waypoint below the climb altitude");
-  fly(drone, 40.0, 70.0, [&](lidar_sim::DroneSimulator& d, double) {
-    max_speed = std::max(max_speed, d.state().velocity.norm());
-  });
-  expect(distance(drone, Eigen::Vector3d(10.0, 0.0, 3.0)) < 0.1, "drone should reach (10, 0, 3)");
+  expect(distance(drone, Eigen::Vector3d(10.0, 0.0, 3.0)) < 0.5,
+         "drone should reach the last waypoint below the climb altitude");
   expect(max_speed < 2.0, "drone should not run away below the climb altitude, reached " +
                               std::to_string(max_speed) + " m/s");
 }

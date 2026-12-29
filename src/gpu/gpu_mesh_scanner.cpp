@@ -26,6 +26,8 @@ std::string unavailableReason() {
 }  // namespace
 
 struct GpuMeshScanner::Impl {
+  TriangleMesh mesh;
+  float default_reflectivity = 1.0f;
 #ifdef LIDAR_SIM_HAS_CUDA
   gpu_detail::DeviceScene* scene = nullptr;
   ~Impl() { gpu_detail::freeScene(scene); }
@@ -43,11 +45,14 @@ bool GpuMeshScanner::available(std::string* reason) {
   return true;
 }
 
-GpuMeshScanner::GpuMeshScanner(const TriangleMesh& mesh) : impl_(std::make_unique<Impl>()) {
+GpuMeshScanner::GpuMeshScanner(const TriangleMesh& mesh, float default_reflectivity)
+    : impl_(std::make_unique<Impl>()) {
   std::string reason;
   if (!available(&reason)) {
-    throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason);
+    throw std::runtime_error("A triangle mesh is ray-cast on the GPU, and " + reason);
   }
+  impl_->mesh = mesh;
+  impl_->default_reflectivity = default_reflectivity;
 #ifdef LIDAR_SIM_HAS_CUDA
   const MeshBvh bvh = buildMeshBvh(mesh);
   const int n_triangles = static_cast<int>(bvh.triangles.size());
@@ -95,6 +100,10 @@ GpuMeshScanner::GpuMeshScanner(const TriangleMesh& mesh) : impl_(std::make_uniqu
 
 GpuMeshScanner::~GpuMeshScanner() = default;
 
+void GpuMeshScanner::setDefaultReflectivity(float reflectivity) {
+  impl_->default_reflectivity = reflectivity;
+}
+
 void GpuMeshScanner::scan(LidarScanner& scanner, const std::vector<TimedPose>& poses,
                           std::vector<LidarReturn>& returns) {
 #ifdef LIDAR_SIM_HAS_CUDA
@@ -125,18 +134,28 @@ void GpuMeshScanner::scan(LidarScanner& scanner, const std::vector<TimedPose>& p
     directions[3 * i + 2] = static_cast<float>(beams[i].z());
   }
   std::vector<float> ranges(beams.size(), -1.0f);
+  std::vector<float> bary_u(beams.size(), 0.0f);
+  std::vector<float> bary_v(beams.size(), 0.0f);
+  std::vector<int> hit_triangle(beams.size(), -1);
   gpu_detail::castScene(impl_->scene, origins.data(), rotations.data(), directions.data(), n_columns, n_rings,
-                        ranges.data());
+                        ranges.data(), bary_u.data(), bary_v.data(), hit_triangle.data());
   std::vector<double> distances(ranges.size());
+  std::vector<double> reflectivities(ranges.size(), static_cast<double>(impl_->default_reflectivity));
   for (std::size_t i = 0; i < ranges.size(); ++i) {
-    distances[i] = ranges[i] < 0.0f ? -1.0 : static_cast<double>(ranges[i]);
+    if (ranges[i] < 0.0f) {
+      distances[i] = -1.0;
+      continue;
+    }
+    distances[i] = static_cast<double>(ranges[i]);
+    reflectivities[i] = static_cast<double>(meshReflectivity(impl_->mesh, hit_triangle[i], bary_u[i], bary_v[i],
+                                                             impl_->default_reflectivity));
   }
-  scanner.writeReturns(distances, returns);
+  scanner.writeReturns(distances, returns, &reflectivities);
 #else
   (void)scanner;
   (void)poses;
   (void)returns;
-  throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and this build has no CUDA toolkit");
+  throw std::runtime_error("A triangle mesh is ray-cast on the GPU, and this build has no CUDA toolkit");
 #endif
 }
 

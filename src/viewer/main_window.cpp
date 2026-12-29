@@ -22,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QAction>
+#include <QActionGroup>
 #include <QDialog>
 #include <QMenu>
 #include <QMenuBar>
@@ -238,6 +239,14 @@ void MainWindow::buildUi() {
   addView("Path", true, [this](bool on) { view_->setShowPath(on); });
   addView("Wireframe", false, [this](bool on) { view_->setWireframe(on); });
   view_menu->addSeparator();
+  color_menu_ = view_menu->addMenu("Color");
+  color_group_ = new QActionGroup(this);
+  color_group_->setExclusive(true);
+  QObject::connect(color_group_, &QActionGroup::triggered, this, [this](QAction* action) {
+    session_.setPointColor(action->data().toInt());
+  });
+  rebuildColorMenu(LidarModel{});
+  view_menu->addSeparator();
 
   point_size_ = new QSlider(Qt::Horizontal);
   point_size_->setRange(1, 12);
@@ -287,7 +296,7 @@ void MainWindow::buildUi() {
     QObject::connect(button, &QPushButton::clicked, this, on_browse);
   };
   world_path_ = new QLineEdit(files);
-  fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY triangle mesh (GPU)",
+  fileRow("World", world_path_, "YAML world of primitives (CPU), or a PLY or OBJ triangle mesh (GPU)",
           [this] { browseWorld(); });
   params_path_ = new QLineEdit(files);
   fileRow("Params", params_path_, "Parameter file, as loaded by the launch file",
@@ -347,6 +356,14 @@ void MainWindow::buildUi() {
   lidar_form->addRow(disable_skew_);
   QObject::connect(disable_skew_, &QCheckBox::toggled, this, [this](bool) { markDirty(); });
   intensity_ = addDouble(lidar_form, "Intensity", 0.0, 255.0, "");
+  intensity_->setToolTip(
+      "Constant intensity field, used only when the LiDAR model defines neither signal nor "
+      "reflectivity.");
+  default_reflectivity_ = addDouble(lidar_form, "Mesh reflectivity", 0.0, 100.0, "");
+  default_reflectivity_->setSingleStep(0.05);
+  default_reflectivity_->setToolTip(
+      "Reflectivity ρ of a mesh triangle that has no texture, face color, vertex color, or "
+      "material color. 1 is a 100% Lambertian target. Above 1 is a retroreflector.");
   num_threads_ = addInt(lidar_form, "Threads", 1, 256, "");
   addVector(lidar_form, "Initial position", lidar_x_, lidar_y_, lidar_z_, -10000.0, 10000.0, " m");
   addVector(lidar_form, "Initial rpy", lidar_roll_, lidar_pitch_, lidar_yaw_, -360.0, 360.0,
@@ -447,13 +464,20 @@ void MainWindow::buildUi() {
   attitude_gain_ = addDouble(drone_form, "Attitude gain", 0.0, 100.0, " 1/s");
   max_thrust_ = addDouble(drone_form, "Max thrust / weight", 0.1, 10.0, "");
   max_yaw_rate_ = addDouble(drone_form, "Max yaw rate", 0.0, 20.0, " rad/s");
+  arrival_distance_ = addDouble(drone_form, "Arrival distance", 0.05, 50.0, " m");
+  arrival_distance_->setSingleStep(0.05);
+  arrival_distance_->setToolTip(
+      "The drone has reached a waypoint inside this distance. It then waits for that waypoint's "
+      "hold before flying to the next.");
   drone_layout->addWidget(drone_box);
 
   auto* waypoint_box = new QGroupBox("Waypoints", drone_page);
-  waypoint_box->setToolTip("Each waypoint becomes the target once the time passes its Time.");
+  waypoint_box->setToolTip(
+      "The drone flies to each waypoint in order. Hold is how long it stays after it arrives. "
+      "Hold Shift and drag the frame axes or the ring. A plain left drag orbits.");
   auto* waypoint_layout = new QVBoxLayout(waypoint_box);
   waypoints_ = new QTableWidget(0, 5, waypoint_box);
-  waypoints_->setHorizontalHeaderLabels({"Time [s]", "X [m]", "Y [m]", "Z [m]", "Yaw [deg]"});
+  waypoints_->setHorizontalHeaderLabels({"Hold [s]", "X [m]", "Y [m]", "Z [m]", "Yaw [deg]"});
   waypoints_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   waypoints_->verticalHeader()->setVisible(false);
   waypoints_->verticalHeader()->setDefaultSectionSize(waypoints_->fontMetrics().height() + 8);
@@ -462,10 +486,13 @@ void MainWindow::buildUi() {
   waypoint_layout->addWidget(waypoints_);
   auto* waypoint_buttons = new QHBoxLayout();
   auto* add_waypoint = new QPushButton("Add", waypoint_box);
+  auto* insert_waypoint = new QPushButton("Insert", waypoint_box);
   auto* remove_waypoint = new QPushButton("Remove", waypoint_box);
-  add_waypoint->setToolTip("Append a copy of the last waypoint, 10 s later");
+  add_waypoint->setToolTip("Append a waypoint after the last one");
+  insert_waypoint->setToolTip("Insert a waypoint at the selected row, before that waypoint");
   remove_waypoint->setToolTip("Remove the selected waypoint, or the last one");
   waypoint_buttons->addWidget(add_waypoint);
+  waypoint_buttons->addWidget(insert_waypoint);
   waypoint_buttons->addWidget(remove_waypoint);
   waypoint_layout->addLayout(waypoint_buttons);
   drone_layout->addWidget(waypoint_box);
@@ -517,29 +544,54 @@ void MainWindow::buildUi() {
                    [this, stack](int index) {
                      stack->setCurrentIndex(index);
                      fitStackToPage(stack);
+                     refreshWaypointHandles();
                      markDirty();
                    });
-  QObject::connect(waypoints_, &QTableWidget::itemChanged, this, [this] { markDirty(); });
-  QObject::connect(add_waypoint, &QPushButton::clicked, this, [this] {
-    const int row = waypoints_->rowCount();
-    waypoints_->insertRow(row);
-    double values[5] = {0.0, 0.0, 0.0, 2.0, 0.0};
-    if (row > 0) {
-      for (int col = 0; col < 5; ++col) {
-        QTableWidgetItem* item = waypoints_->item(row - 1, col);
-        if (item != nullptr) {
-          bool ok = false;
-          const double parsed = item->text().toDouble(&ok);
-          if (ok) {
-            values[col] = parsed;
-          }
+  QObject::connect(waypoints_, &QTableWidget::itemChanged, this, [this] {
+    if (filling_form_) {
+      return;
+    }
+    markDirty();
+    pushWaypoints();
+  });
+  QObject::connect(waypoints_, &QTableWidget::itemSelectionChanged, this,
+                   [this] { refreshWaypointHandles(); });
+  view_->setWaypointHandlers(
+      [this](int index) {
+        if (goal_enabled_ != nullptr && goal_enabled_->isChecked()) {
+          return;
         }
-      }
-      values[0] += 10.0;
-    }
-    for (int col = 0; col < 5; ++col) {
-      waypoints_->setItem(row, col, new QTableWidgetItem(numberText(values[col])));
-    }
+        if (index >= 0 && index < waypoints_->rowCount()) {
+          waypoints_->selectRow(index);
+        }
+      },
+      [this](int index, const Eigen::Vector3d& position, double yaw) {
+        if (goal_enabled_ != nullptr && goal_enabled_->isChecked()) {
+          showGoal(position, yaw * 180.0 / M_PI);
+          sendGoal();
+          return;
+        }
+        if (index < 0 || index >= waypoints_->rowCount()) {
+          return;
+        }
+        QSignalBlocker blocker(waypoints_);
+        const double values[] = {position.x(), position.y(), position.z(), yaw * 180.0 / M_PI};
+        for (int col = 0; col < 4; ++col) {
+          QTableWidgetItem* item = waypoints_->item(index, col + 1);
+          if (item == nullptr) {
+            item = new QTableWidgetItem();
+            waypoints_->setItem(index, col + 1, item);
+          }
+          item->setText(numberText(values[col]));
+        }
+        markDirty();
+        pushWaypoints();
+      });
+  QObject::connect(add_waypoint, &QPushButton::clicked, this,
+                   [this] { insertWaypoint(waypoints_->rowCount()); });
+  QObject::connect(insert_waypoint, &QPushButton::clicked, this, [this] {
+    const int row = waypoints_->currentRow();
+    insertWaypoint(row >= 0 ? row : waypoints_->rowCount());
   });
   QObject::connect(remove_waypoint, &QPushButton::clicked, this, [this] {
     int row = waypoints_->currentRow();
@@ -549,6 +601,7 @@ void MainWindow::buildUi() {
     if (row >= 0) {
       waypoints_->removeRow(row);
       markDirty();
+      pushWaypoints();
     }
   });
 
@@ -638,6 +691,8 @@ QGroupBox* MainWindow::buildGoalBox(QWidget* parent) {
   box->setToolTip("Moves the drone while it flies, also when paused. Not saved to the file.");
   auto* form = makeForm(box);
   goal_enabled_ = new QCheckBox("Fly to this goal instead of the waypoints", box);
+  goal_enabled_->setToolTip(
+      "Puts the draggable frame on this goal. Hold Shift and drag an axis or the ring.");
   form->addRow(goal_enabled_);
   QObject::connect(goal_enabled_, &QCheckBox::toggled, this,
                    [this](bool on) { setGoalEnabled(on); });
@@ -720,6 +775,7 @@ void MainWindow::setGoalRanges() {
 void MainWindow::setGoalEnabled(bool enabled) {
   if (!enabled) {
     session_.clearDroneGoal();
+    refreshWaypointHandles();
     return;
   }
   // Start from the target the drone already flies to, so it does not jump.
@@ -766,6 +822,7 @@ void MainWindow::sendGoal() {
                                   goal_position_[2]->value());
   goal.yaw = goal_yaw_->value() * M_PI / 180.0;
   session_.setDroneGoal(goal);
+  refreshWaypointHandles();
 }
 
 QGroupBox* MainWindow::buildRosBox(QWidget* parent) {
@@ -868,6 +925,44 @@ void MainWindow::setMotionMode(MotionMode mode) {
   }
 }
 
+void MainWindow::rebuildColorMenu(const LidarModel& model) {
+  const QString previous = color_group_->checkedAction() == nullptr
+                               ? QString("Height")
+                               : color_group_->checkedAction()->text();
+  const QList<QAction*> previous_actions = color_group_->actions();
+  for (QAction* action : previous_actions) {
+    color_group_->removeAction(action);
+  }
+  color_menu_->clear();
+  auto add = [&](const QString& text, int choice) {
+    QAction* action = color_menu_->addAction(text);
+    action->setCheckable(true);
+    action->setData(choice);
+    color_group_->addAction(action);
+  };
+  add("Height", 0);
+  add("Flat", 1);
+  const std::vector<SimulationSession::PointColorField> fields =
+      SimulationSession::pointColorFields(model);
+  if (!fields.empty()) {
+    color_menu_->addSeparator();
+  }
+  for (int i = 0; i < static_cast<int>(fields.size()); ++i) {
+    add(QString::fromStdString(fields[static_cast<std::size_t>(i)].name), i + 2);
+  }
+  QAction* selected = nullptr;
+  for (QAction* action : color_group_->actions()) {
+    if (action->text() == previous) {
+      selected = action;
+    }
+  }
+  if (selected == nullptr) {
+    selected = color_group_->actions().front();
+  }
+  selected->setChecked(true);
+  session_.setPointColor(selected->data().toInt());
+}
+
 void MainWindow::showApplyPending(bool pending) {
   if (apply_button_ == nullptr) {
     return;
@@ -894,12 +989,94 @@ void MainWindow::setWaypoints(const std::vector<WaypointSpec>& waypoints) {
   waypoints_->setRowCount(static_cast<int>(waypoints.size()));
   for (int row = 0; row < waypoints_->rowCount(); ++row) {
     const WaypointSpec& waypoint = waypoints[static_cast<std::size_t>(row)];
-    const double values[] = {waypoint.time, waypoint.position.x(), waypoint.position.y(),
+    const double values[] = {waypoint.hold, waypoint.position.x(), waypoint.position.y(),
                              waypoint.position.z(), waypoint.yaw_deg};
     for (int col = 0; col < 5; ++col) {
       waypoints_->setItem(row, col, new QTableWidgetItem(numberText(values[col])));
     }
   }
+  if (waypoints_->rowCount() > 0 && waypoints_->currentRow() < 0) {
+    waypoints_->selectRow(0);
+  }
+  refreshWaypointHandles();
+}
+
+void MainWindow::insertWaypoint(int row) {
+  row = std::clamp(row, 0, waypoints_->rowCount());
+  double values[5] = {5.0, 0.0, 0.0, 2.0, 0.0};
+  const int neighbor = row > 0 ? row - 1 : (waypoints_->rowCount() > 0 ? 0 : -1);
+  if (neighbor >= 0) {
+    for (int col = 0; col < 5; ++col) {
+      const QTableWidgetItem* item = waypoints_->item(neighbor, col);
+      if (item == nullptr) {
+        continue;
+      }
+      bool ok = false;
+      const double parsed = item->text().toDouble(&ok);
+      if (ok) {
+        values[col] = parsed;
+      }
+    }
+    values[1] += 1.0;
+  }
+  {
+    QSignalBlocker blocker(waypoints_);
+    waypoints_->insertRow(row);
+    for (int col = 0; col < 5; ++col) {
+      waypoints_->setItem(row, col, new QTableWidgetItem(numberText(values[col])));
+    }
+    waypoints_->selectRow(row);
+  }
+  markDirty();
+  pushWaypoints();
+}
+
+void MainWindow::pushWaypoints() {
+  try {
+    session_.setDroneWaypoints(readForm().drone.waypoints);
+  } catch (const std::exception&) {
+    return;
+  }
+  refreshWaypointHandles();
+}
+
+void MainWindow::refreshWaypointHandles() {
+  if (view_ == nullptr) {
+    return;
+  }
+  if (currentMode() != MotionMode::Drone) {
+    view_->setWaypointMarkers({}, -1);
+    return;
+  }
+  if (goal_enabled_ != nullptr && goal_enabled_->isChecked()) {
+    SceneView::WaypointMarker marker;
+    marker.position = Eigen::Vector3d(goal_position_[0]->value(), goal_position_[1]->value(),
+                                      goal_position_[2]->value());
+    marker.yaw = goal_yaw_->value() * M_PI / 180.0;
+    view_->setWaypointMarkers({marker}, 0);
+    return;
+  }
+  std::vector<SceneView::WaypointMarker> markers;
+  markers.reserve(static_cast<std::size_t>(waypoints_->rowCount()));
+  for (int row = 0; row < waypoints_->rowCount(); ++row) {
+    bool ok[4] = {};
+    const double x = waypoints_->item(row, 1) ? waypoints_->item(row, 1)->text().toDouble(&ok[0]) : 0.0;
+    const double y = waypoints_->item(row, 2) ? waypoints_->item(row, 2)->text().toDouble(&ok[1]) : 0.0;
+    const double z = waypoints_->item(row, 3) ? waypoints_->item(row, 3)->text().toDouble(&ok[2]) : 0.0;
+    const double yaw = waypoints_->item(row, 4) ? waypoints_->item(row, 4)->text().toDouble(&ok[3]) : 0.0;
+    if (!ok[0] || !ok[1] || !ok[2] || !ok[3]) {
+      continue;
+    }
+    SceneView::WaypointMarker marker;
+    marker.position = Eigen::Vector3d(x, y, z);
+    marker.yaw = yaw * M_PI / 180.0;
+    markers.push_back(marker);
+  }
+  int selected = waypoints_->currentRow();
+  if (static_cast<int>(markers.size()) != waypoints_->rowCount()) {
+    selected = -1;
+  }
+  view_->setWaypointMarkers(std::move(markers), selected);
 }
 
 void MainWindow::fillForm(const SimulationConfig& config) {
@@ -914,6 +1091,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
 
   disable_skew_->setChecked(config.lidar.disable_skew);
   set(intensity_, config.lidar.intensity);
+  set(default_reflectivity_, config.lidar.default_reflectivity);
   num_threads_->setValue(config.lidar.num_threads);
   set3(lidar_x_, lidar_y_, lidar_z_, config.lidar.initial_position);
   set3(lidar_roll_, lidar_pitch_, lidar_yaw_, config.lidar.initial_rpy_deg);
@@ -951,6 +1129,7 @@ void MainWindow::fillForm(const SimulationConfig& config) {
   set(attitude_gain_, config.drone.attitude_gain);
   set(max_thrust_, config.drone.max_thrust_to_weight);
   set(max_yaw_rate_, config.drone.max_yaw_rate);
+  set(arrival_distance_, config.drone.arrival_distance);
   set(drone_imu_.gyro_noise, config.drone.imu.gyro_noise_stddev);
   set(drone_imu_.accel_noise, config.drone.imu.accel_noise_stddev);
   set3(drone_imu_.gyro_bias[0], drone_imu_.gyro_bias[1], drone_imu_.gyro_bias[2],
@@ -1011,6 +1190,7 @@ SimulationConfig MainWindow::readForm() const {
   };
   config.lidar.disable_skew = disable_skew_->isChecked();
   config.lidar.intensity = intensity_->value();
+  config.lidar.default_reflectivity = default_reflectivity_->value();
   config.lidar.num_threads = num_threads_->value();
   config.lidar.initial_position = vec3(lidar_x_, lidar_y_, lidar_z_);
   config.lidar.initial_rpy_deg = vec3(lidar_roll_, lidar_pitch_, lidar_yaw_);
@@ -1049,6 +1229,7 @@ SimulationConfig MainWindow::readForm() const {
   config.drone.attitude_gain = attitude_gain_->value();
   config.drone.max_thrust_to_weight = max_thrust_->value();
   config.drone.max_yaw_rate = max_yaw_rate_->value();
+  config.drone.arrival_distance = arrival_distance_->value();
   config.drone.imu.gyro_noise_stddev = drone_imu_.gyro_noise->value();
   config.drone.imu.accel_noise_stddev = drone_imu_.accel_noise->value();
   config.drone.imu.gyro_bias =
@@ -1083,7 +1264,10 @@ SimulationConfig MainWindow::readForm() const {
       throw std::runtime_error("Waypoint " + std::to_string(row + 1) + " is missing a value");
     }
     WaypointSpec waypoint;
-    waypoint.time = values[0];
+    waypoint.hold = values[0];
+    if (!(waypoint.hold >= 0.0)) {
+      throw std::runtime_error("Waypoint " + std::to_string(row + 1) + ": hold must be zero or positive");
+    }
     waypoint.position = Eigen::Vector3d(values[1], values[2], values[3]);
     waypoint.yaw_deg = values[4];
     config.drone.waypoints.push_back(waypoint);
@@ -1113,10 +1297,14 @@ void MainWindow::validate(const SimulationConfig& config, const LidarModel& mode
 void MainWindow::applyScene(const std::shared_ptr<const World>& world,
                             const std::shared_ptr<const TriangleMesh>& mesh) {
   if (!world && !mesh) {
-    throw std::runtime_error("Load a YAML world or a PLY mesh first");
+    throw std::runtime_error("Load a YAML world or a triangle mesh first");
   }
   SimulationConfig config = readForm();
   LidarModel model = readModel();
+  config.lidar.signal = model.signal;
+  config.lidar.reflectivity = model.reflectivity;
+  config.lidar.publish_ring = model.publish_ring;
+  rebuildColorMenu(model);
   validate(config, model);
   const MotionMode mode = currentMode();
   const bool was_playing = session_.playing();
@@ -1312,7 +1500,7 @@ void MainWindow::saveParams() {
 void MainWindow::browseWorld() {
   const QString path = QFileDialog::getOpenFileName(
       this, "Scene", world_path_->text(),
-      "Scenes (*.yaml *.yml *.ply);;YAML world (*.yaml *.yml);;PLY mesh (*.ply)");
+      "Scenes (*.yaml *.yml *.ply *.obj);;YAML world (*.yaml *.yml);;PLY mesh (*.ply);;OBJ mesh (*.obj)");
   if (path.isEmpty()) {
     return;
   }

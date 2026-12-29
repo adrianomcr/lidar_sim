@@ -1,11 +1,11 @@
 # Configuration
 
-Three YAML files configure a simulation. A PLY file can stand in for the world file.
+Three YAML files configure a simulation. A PLY or OBJ file can stand in for the world file.
 
 - **A world file** describes the scene. It is read by `sim_lidar` (or by
   `lidar_sim::loadWorldFile()` without ROS). The examples are in `config/worlds/`:
   `hangar_airplane.yaml` (the default), `hangar_helicopter.yaml` and `room_primitives.yaml`.
-  A path ending in `.ply` is a triangle mesh instead, ray-cast on the GPU
+  A path ending in `.ply` or `.obj` is a triangle mesh instead, ray-cast on the GPU
   ([Triangle mesh](#triangle-mesh)).
 - **A LiDAR model file** describes the sensor: rate, beams, range and noise. It is read by
   `sim_lidar` (or by `lidar_sim::loadLidarModel()`). One file per real sensor is in
@@ -41,6 +41,7 @@ objects:
 | `slope` | cone | $k$ in $x^2 + y^2 = k^2 z^2$, must be positive. The radius at local height $z$ is $k\lvert z \rvert$ |
 | `size` | ellipsoid | Semi-axes along the local x, y, z axes [m], must be positive |
 | `plane_constraints` | all | List of `{normal, point}` half-spaces in the local frame, optional |
+| `reflectivity` | all | Surface reflectivity. 1 is a 100% Lambertian target, above 1 is a retroreflector. Defaults to 1 |
 
 The shapes are defined in [primitives.md](primitives.md) and the constraints in
 [constraints.md](constraints.md). Other keys are ignored. A malformed object stops the loader
@@ -97,24 +98,37 @@ world.save('my_world.yaml')
 
 ## Triangle mesh
 
-A `.ply` file replaces the YAML world. ASCII and binary PLY are both read. Vertices need `x y z`;
-other vertex properties are ignored, and faces with more than three corners are split into
-triangles. A file with no faces, such as a point cloud, is rejected. The mesh is the whole scene:
-primitives from a YAML file are not added to it.
+A `.ply` or `.obj` file replaces the YAML world. The mesh is the whole scene: primitives from a
+YAML file are not added to it.
+
+ASCII and binary PLY are both read. Vertices need `x y z`. Faces with more than three corners are
+split into triangles. A file with no faces, such as a point cloud, is rejected. Vertex colors
+(`red` / `green` / `blue`, `r` / `g` / `b`, or `diffuse_red` and the same for green and blue) and
+the same colors on a face are kept. Vertex texture coordinates (`u` / `v` or `s` / `t`) are kept.
+
+An OBJ file may name an MTL file (`mtllib`). `Kd` is the diffuse color and `map_Kd` is a texture,
+resolved next to the MTL file. PNG, JPEG, BMP, TGA and PPM images are read. Vertex colors written
+on `v` lines (`x y z r g b`) are kept. Faces with more than three corners are split into triangles.
 
 The ray cast runs on the GPU. Beams, per-column poses, motion skew, `disable_skew`, range limits
 and range noise are the same as for a YAML world ([one revolution](lidar_model.md#one-revolution)).
-The device returns a distance per beam; the host turns that into the usual `LidarReturn`. YAML
-worlds stay on the CPU.
+The device returns the distance and where the beam hit the triangle. The host samples that point
+for reflectivity and fills the usual `LidarReturn`. YAML worlds stay on the CPU.
 
-The viewer and `sim_lidar` choose from the file extension. Browse on the world path accepts both, and
-the launch argument `world` can be a PLY path. This needs a binary built with the CUDA toolkit
-(`nvcc` on the PATH at configure time). Without it, opening a PLY reports that the build has no
-CUDA. The Docker image does not install the toolkit, so a PLY scan is a host build.
+Reflectivity ρ comes from the hit. A texture is sampled there, so two beams on the same triangle
+can differ. Otherwise the face color is used, then the interpolated vertex color, then the
+material `Kd`. RGB in 0 to 1 becomes `(R + G + B) / 3`, which is 0 to 100 percent. A triangle
+with none of those uses `default_reflectivity`. The viewer draws the same colors and textures.
+
+The viewer and `sim_lidar` choose from the file extension. Browse accepts YAML, PLY and OBJ, and
+the launch argument `world` can be a mesh path. This needs a binary built with the CUDA toolkit
+(`nvcc` on the PATH at configure time). Without it, opening a mesh reports that the build has no
+CUDA. The Docker image builds with CUDA 11.8 and uses the host GPU through the NVIDIA container runtime.
 
 ```bash
 lidar_sim_viewer --world /path/to/scene.ply
-roslaunch lidar_sim example.launch world:=/path/to/scene.ply
+lidar_sim_viewer --world /path/to/scene.obj
+roslaunch lidar_sim example.launch world:=/path/to/scene.obj
 ```
 
 ## LiDAR model files
@@ -159,7 +173,7 @@ All keys except `name` are required. Elevations must lie in \([-90°, 90°]\). S
 
 Every node reads its parameters from its private namespace, so the top-level keys of
 `params.yaml` must match the node names. All parameters are required except
-`sim_lidar/tf_child_frame`, `sim_lidar/point_time`, `sim_lidar/tf_inverse`, and `investigate/num_samples`, which fall
+`sim_lidar/tf_child_frame`, `sim_lidar/point_time`, `sim_lidar/tf_inverse`, `sim_lidar/default_reflectivity`, and `investigate/num_samples`, which fall
 back to the defaults in the tables below. A missing required parameter stops the node with a
 message like:
 
@@ -182,7 +196,8 @@ Angles ending in `_deg` are in degrees. Orientations use roll, pitch, yaw
 | `tf_inverse` | bool | true | Publish `lidar_frame` -> `world_frame` with the inverse pose, so a SLAM can parent `lidar_frame`. Set it to false to publish `world_frame` -> `tf_child_frame` ([frames](ros_interface.md#frames-and-tf)) |
 | `point_time` | string | `sim` | Timestamp field. `sim`: `time` float64 seconds. `velodyne`: `time` float32 seconds. `ouster`: `t` uint32 nanoseconds |
 | `disable_skew` | bool | false | Cast every beam from the pose at the start of the revolution and set every point `time` to 0. The scan is still computed after the period ends |
-| `intensity` | double | 60.0 | Intensity of every return |
+| `intensity` | double | 60.0 | Constant intensity field, used only when the model defines neither signal nor reflectivity |
+| `default_reflectivity` | double | 1.0 | ρ of a mesh triangle with no texture, face color, vertex color, or material color. Optional. 1 is 100% Lambertian; above 1 is a retroreflector |
 | `num_threads` | int | 8 | Ray casting threads |
 | `initial_position` | double[3] | [0, 0, 2] | Sensor position before the first `lidar_odom_gt` message |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Sensor orientation before the first message |
@@ -239,7 +254,8 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `controller/attitude_gain` | double | 3.0 | $k_a$ [1/s] |
 | `controller/max_thrust_to_weight` | double | 1.3 | $\kappa$ |
 | `controller/max_yaw_rate` | double | 0.3 | $\omega_{z,\max}$ [rad/s] |
-| `waypoints` | list | 6 waypoints | `{time, position, yaw_deg}` entries with increasing times |
+| `arrival_distance` | double | 0.5 | A waypoint is reached inside this distance [m]. Optional |
+| `waypoints` | list | 6 waypoints | `{hold, position, yaw_deg}`. `hold` is seconds to stay after arrival. The last waypoint is never left |
 | `lidar_marker/scale`, `color` | double[3], double[4] | as in `sim_motion` | LiDAR marker |
 | `setpoint_marker/scale`, `color` | double[3], double[4] | [0.4, 0.4, 0.4], [1, 0, 0, 0.7] | Waypoint marker |
 
@@ -268,25 +284,27 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 
 | Control | What it does |
 | --- | --- |
-| File → Open world / Open parameters | Pick the scene (YAML world or PLY mesh) or the parameter file |
+| File → Open world / Open parameters | Pick the scene (YAML world, PLY mesh, or OBJ mesh) or the parameter file |
 | Scene | World and parameter paths, with Browse, and the LiDAR model list. Picking a model loads it |
 | LiDAR → Open model | Pick a model file from anywhere and add it to the list |
 | LiDAR → Edit model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes. Save model as writes a new file and selects it |
-| LiDAR → Sensor settings | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
+| LiDAR → Sensor settings | `sim_lidar` block of `params.yaml`: skew, intensity, mesh reflectivity, threads, static pose |
 | ROS | catkin build only. "Publish on ROS" makes the viewer the node `lidar_sim_viewer` ([topics](ros_interface.md#publishing-from-the-viewer)) |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Goal | Drone mode: when checked, the X, Y, Z sliders and the yaw dial move the drone target live, instead of the waypoints ([live goal](motion_models.md#live-goal)) |
-| Waypoints | Drone mission. Times must increase |
+| Waypoints | Drone mission. Hold is how long to stay after arrival. Add appends, Insert puts one at the selected row. Hold Shift and drag the frame: each axis has arrows both ways, and the ring yaws. A plain left drag orbits. With the goal checked, that frame moves the goal |
 | Apply | Icon. Rebuild the scanner and the motion model from the form. The file is not written. An asterisk means the form has edits |
 | Save | Icon. Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
 | Play / Pause / Reset / Fit | Icons. Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0`. Fit frames the scene (`F`) |
 | Speed | 0.5x to 20x, on the toolbar. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
-| View | World, Points, Sensor, Path, and Wireframe, plus the point size and Decay. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
+| View | World, Points, Sensor, Path, and Wireframe, plus the point size, Decay, and Color. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. Color is Height, Flat, or a return field of the loaded model (its signal and reflectivity names, plus ring, distance, azimuth and time). This is not written to the parameter file |
 | Left drag / right drag / wheel | Orbit, pan, zoom |
 
-Returns are colored by world-frame height: blue at the lowest height seen since Apply, red at the
-highest. Mesh colors are display-only, chosen in `src/viewer/scene_mesh.cpp`. Planes are gray, or
-green-gray when a plane constraint cuts them. Cylinders are blue-gray and cones a muted purple.
+View → Color → Height paints returns by world-frame height: blue at the lowest height seen since
+Apply, red at the highest. Flat uses one color. A return field uses that same blue-to-red ramp
+across the smallest and largest value of that field in the points currently on screen. Mesh colors
+are display-only, chosen in `src/viewer/scene_mesh.cpp`.
+Planes are gray, or green-gray when a plane constraint cuts them. Cylinders are blue-gray and cones a muted purple.
 Spheres and ellipsoids use a warm color that shifts slightly with the object's description, so
 neighboring parts differ.
 
