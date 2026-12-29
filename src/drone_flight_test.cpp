@@ -1,6 +1,8 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -145,6 +147,72 @@ void testGoalReleased() {
   expect(distance(low, mission) < 0.1, "a drone released below the climb altitude should fly the mission");
 }
 
+void testImuBiasAndNoise() {
+  lidar_sim::RigidBodyState body;
+  body.angular_velocity = Eigen::Vector3d(1.0, 0.0, 0.0);
+  const auto ideal =
+      lidar_sim::measureImu(body, Eigen::Vector3d(0.0, 0.0, 9.81), Eigen::Quaterniond::Identity());
+  lidar_sim::ImuError error;
+  error.gyro_bias = Eigen::Vector3d(0.0, 0.2, 0.0);
+  error.accel_bias = Eigen::Vector3d(0.1, 0.0, 0.5);
+  lidar_sim::ImuMeasurement measured = ideal;
+  std::mt19937 rng(1);
+  lidar_sim::corruptImu(measured, error, rng);
+  expect((measured.angular_velocity - (ideal.angular_velocity + error.gyro_bias)).norm() < 1e-12,
+         "gyro bias should be added in the IMU frame");
+  expect((measured.linear_acceleration - (ideal.linear_acceleration + error.accel_bias)).norm() <
+             1e-12,
+         "accelerometer bias should be added in the IMU frame");
+  expect(measured.orientation.isApprox(ideal.orientation), "IMU orientation should stay ground truth");
+
+  error.gyro_noise_stddev = 0.2;
+  error.accel_noise_stddev = 0.5;
+  Eigen::Vector3d gyro_sum = Eigen::Vector3d::Zero();
+  Eigen::Vector3d accel_sum = Eigen::Vector3d::Zero();
+  Eigen::Vector3d gyro_sq = Eigen::Vector3d::Zero();
+  Eigen::Vector3d accel_sq = Eigen::Vector3d::Zero();
+  constexpr int kSamples = 8000;
+  for (int i = 0; i < kSamples; ++i) {
+    measured = ideal;
+    lidar_sim::corruptImu(measured, error, rng);
+    const Eigen::Vector3d gyro_noise = measured.angular_velocity - ideal.angular_velocity - error.gyro_bias;
+    const Eigen::Vector3d accel_noise =
+        measured.linear_acceleration - ideal.linear_acceleration - error.accel_bias;
+    gyro_sum += gyro_noise;
+    accel_sum += accel_noise;
+    gyro_sq += gyro_noise.cwiseProduct(gyro_noise);
+    accel_sq += accel_noise.cwiseProduct(accel_noise);
+  }
+  const double gyro_std = std::sqrt(gyro_sq.mean() / kSamples);
+  const double accel_std = std::sqrt(accel_sq.mean() / kSamples);
+  expect(gyro_sum.norm() / kSamples < 0.02, "gyro noise should average near zero");
+  expect(accel_sum.norm() / kSamples < 0.05, "accelerometer noise should average near zero");
+  expect(std::abs(gyro_std - 0.2) < 0.03, "gyro noise stddev should be 0.2, got " +
+                                              std::to_string(gyro_std));
+  expect(std::abs(accel_std - 0.5) < 0.05, "accelerometer noise stddev should be 0.5, got " +
+                                               std::to_string(accel_std));
+
+  lidar_sim::DroneSimulator::Config config =
+      droneConfig({waypoint(0.0, 0.0, 0.0, 2.0, 0.0)});
+  config.imu.gyro_bias = Eigen::Vector3d(0.01, -0.02, 0.03);
+  config.imu.accel_bias = Eigen::Vector3d(0.1, 0.2, 0.3);
+  lidar_sim::DroneSimulator drone(config);
+  expect((drone.imu().angular_velocity - config.imu.gyro_bias).norm() < 1e-9,
+         "a hovering drone gyro should read the bias");
+  const Eigen::Vector3d expected_accel = Eigen::Vector3d(0.0, 0.0, config.gravity) + config.imu.accel_bias;
+  expect((drone.imu().linear_acceleration - expected_accel).norm() < 1e-9,
+         "a hovering drone accelerometer should read gravity plus the bias");
+
+  config.imu.gyro_noise_stddev = -0.1;
+  bool threw = false;
+  try {
+    lidar_sim::DroneSimulator rejected(config);
+  } catch (const std::invalid_argument&) {
+    threw = true;
+  }
+  expect(threw, "a negative IMU noise standard deviation should be rejected");
+}
+
 void testOppositeYawGoal() {
   lidar_sim::DroneSimulator::Config config = droneConfig({waypoint(0.0, 0.0, 0.0, 8.0, 0.0)});
   config.initial_position = Eigen::Vector3d(0.0, 0.0, 8.0);
@@ -167,6 +235,7 @@ int main() {
   testDescentAfterTakeOff();
   testGoalReleased();
   testOppositeYawGoal();
+  testImuBiasAndNoise();
   if (g_failures == 0) {
     std::cout << "drone_flight_test: all checks passed\n";
     return 0;

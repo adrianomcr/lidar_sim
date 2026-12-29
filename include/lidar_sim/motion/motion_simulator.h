@@ -1,6 +1,8 @@
 #ifndef LIDAR_SIM_MOTION_MOTION_SIMULATOR_H
 #define LIDAR_SIM_MOTION_MOTION_SIMULATOR_H
 
+#include <random>
+
 #include <Eigen/Geometry>
 
 #include "lidar_sim/motion/circular_trajectory.h"
@@ -20,6 +22,7 @@ class MotionSimulator {
     Eigen::Vector3d initial_position = Eigen::Vector3d::Zero();
     Eigen::Quaterniond initial_orientation = Eigen::Quaterniond::Identity();
     Eigen::Quaterniond lidar_mount = Eigen::Quaterniond::Identity();  ///< LiDAR to body.
+    ImuError imu;  ///< Bias and Gaussian noise on the gyro and the accelerometer.
     CircularTrajectory::Config trajectory;
   };
 
@@ -32,7 +35,9 @@ class MotionSimulator {
   const ImuMeasurement& imu() const { return imu_; }
 
  private:
+  void measure(const Eigen::Vector3d& specific_force_world);
   Config config_;
+  std::mt19937 imu_rng_;
   CircularTrajectory trajectory_;
   RigidBodyState state_;
   ImuMeasurement imu_;

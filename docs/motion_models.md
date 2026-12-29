@@ -33,8 +33,8 @@ default 120 Hz for the smooth motions simulated here.
 
 ## IMU model
 
-`measureImu(body, f, q_m)` models an ideal IMU (no noise, no bias) at the body origin, mounted with
-the rotation $q_m$ (IMU to body). Given the specific force $f$ in the world frame
+`measureImu(body, f, q_m)` models an IMU at the body origin, mounted with the rotation $q_m$
+(IMU to body). Given the specific force $f$ in the world frame
 ([Conventions](conventions.md#angular-velocity-and-acceleration)):
 
 ```math
@@ -43,9 +43,25 @@ q_{\text{imu}} = q \otimes q_m, \qquad
 f_{\text{imu}} = R(q_{\text{imu}})^\top f.
 ```
 
+The published samples then add a constant bias and, when the standard deviation is positive,
+independent Gaussian noise on each axis. Both are expressed in the IMU frame:
+
+```math
+\omega_{\text{meas}} = \omega_{\text{imu}} + b_g + n_g, \qquad
+n_g \sim \mathcal N(0, \sigma_g^2 I), \qquad
+f_{\text{meas}} = f_{\text{imu}} + b_a + n_a, \qquad
+n_a \sim \mathcal N(0, \sigma_a^2 I).
+```
+
+$\sigma_g$ is `imu/gyro_noise_stddev` [rad/s], $\sigma_a$ is `imu/accel_noise_stddev` [m/s²], and
+$b_g$, $b_a$ are `imu/gyro_bias` and `imu/accel_bias`. A standard deviation of zero, or a missing
+`imu` block, leaves that channel ideal. The noise is drawn again at every step and is not fed back
+into the motion. $q_{\text{imu}}$ is not noised.
+
 The LiDAR and the IMU share the mount, so $q_{\text{imu}}$ is also the LiDAR orientation
 published on `lidar_odom_gt`. The simulators measure the IMU after integrating, so the reading
-combines the new orientation with the rates and forces applied during the step.
+combines the new orientation with the rates and forces applied during the step. The static pose
+publishes the ideal specific force of gravity, without this noise or bias.
 
 ## Circle: `MotionSimulator`
 
@@ -203,13 +219,12 @@ count from the start of the node, hover included. The default mission in `config
 
 | From $t$ [s] | Position [m] | Yaw [deg] |
 | --- | --- | --- |
-| 0 | (−10, 10, 10) | −90 |
-| 22.5 | (−15, 10, 10) | 0 |
-| 37.5 | (−15, 15, 10) | 0 |
-| 52.5 | (−35, 15, 10) | 0 |
-| 67.5 | (−45, 15, 7) | 0 |
-| 82.5 | (−45, 15, 14) | 0 |
-| 97.5 | (−45, −15, 14) | 0 |
+| 10 | (0, 0, 6) | 0 |
+| 30 | (8, 5, 5) | 15 |
+| 50 | (−8, 5, 5) | 30 |
+| 70 | (−8, −5, 5) | 45 |
+| 90 | (8, −5, 5) | 60 |
+| 110 | (0, 0, 7) | 75 |
 
 ### Live goal
 
@@ -243,8 +258,7 @@ rostopic pub -1 /drone_goal geometry_msgs/PoseStamped \
 | `imu()` | IMU in the LiDAR frame; its orientation with the drone position is published on `lidar_odom_gt` |
 | `target()` | Goal, or active waypoint, shown by the `marker_setpoint` marker |
 
-With the default mount (roll 15°, pitch 15°) the LiDAR's field of view is inclined relative to
-the drone body.
+The default mount is aligned with the drone body (`lidar_mount_rpy_deg` is zero).
 
 ## Time stepping
 

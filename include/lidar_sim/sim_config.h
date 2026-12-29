@@ -85,6 +85,7 @@ struct SimulationConfig {
     Eigen::Vector3d initial_position = Eigen::Vector3d::Zero();
     Eigen::Vector3d initial_rpy_deg = Eigen::Vector3d::Zero();
     Eigen::Vector3d lidar_mount_rpy_deg = Eigen::Vector3d::Zero();
+    ImuError imu;  ///< Gyro and accelerometer bias and noise. Zero is an ideal IMU.
     Eigen::Vector3d trajectory_center = Eigen::Vector3d::Zero();
     double trajectory_radius = 1.0;
     double trajectory_linear_speed = 0.0;  ///< Tangential speed [m/s]. Divided by the radius for rad/s.
@@ -108,6 +109,7 @@ struct SimulationConfig {
     Eigen::Vector3d initial_position = Eigen::Vector3d::Zero();
     Eigen::Vector3d initial_rpy_deg = Eigen::Vector3d::Zero();
     Eigen::Vector3d lidar_mount_rpy_deg = Eigen::Vector3d::Zero();
+    ImuError imu;  ///< Gyro and accelerometer bias and noise. Zero is an ideal IMU.
     double cruise_speed = 1.0;
     double distance_gain = 1.0;
     double velocity_gain = 1.0;

@@ -29,10 +29,13 @@ Moves the LiDAR along a circle ([Motion models](motion_models.md#circle-motionsi
 | Direction | Topic | Type | Notes |
 | --- | --- | --- | --- |
 | Publishes | `lidar_odom_gt` | `nav_msgs/Odometry` | LiDAR pose, `world_frame` to `lidar_frame` |
-| Publishes | `imu/data` | `sensor_msgs/Imu` | Orientation, angular velocity and specific force in `lidar_frame` |
+| Publishes | `imu/data` | `sensor_msgs/Imu` | Ground-truth orientation, plus angular velocity and specific force in `lidar_frame` |
 | Publishes | `marker_lidar` | `visualization_msgs/Marker` | Cylinder at the LiDAR pose |
 
-All at `update_rate`.
+All at `update_rate`. The angular velocity and the specific force include `imu/gyro_bias`,
+`imu/accel_bias` and the Gaussian noise of `imu/gyro_noise_stddev` and `imu/accel_noise_stddev`.
+The covariance diagonals of those two fields are the noise variances, and zero when the standard
+deviation is zero. `sim_drone` publishes the same `imu/data`.
 
 ### `sim_drone`
 

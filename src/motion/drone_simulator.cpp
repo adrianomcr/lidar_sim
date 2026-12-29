@@ -3,12 +3,14 @@
 namespace lidar_sim {
 
 DroneSimulator::DroneSimulator(const Config& config)
-    : config_(config), mission_(config.waypoints), controller_(config.controller) {
+    : config_(config),
+      imu_rng_(std::random_device{}()),
+      mission_(config.waypoints),
+      controller_(config.controller) {
   state_.position = config_.initial_position;
   state_.orientation = config_.initial_orientation.normalized();
   target_ = mission_.activeWaypoint(0.0);
-  imu_ = measureImu(state_, state_.orientation * Eigen::Vector3d(0.0, 0.0, config_.gravity),
-                    config_.lidar_mount);
+  measure(state_.orientation * Eigen::Vector3d(0.0, 0.0, config_.gravity));
 }
 
 void DroneSimulator::step(double t, double dt) {
@@ -42,7 +44,12 @@ void DroneSimulator::step(double t, double dt) {
 
   state_.angular_velocity = command.body_rates;
   state_.integrate(acceleration, dt);
-  imu_ = measureImu(state_, specific_force, config_.lidar_mount);
+  measure(specific_force);
+}
+
+void DroneSimulator::measure(const Eigen::Vector3d& specific_force_world) {
+  imu_ = measureImu(state_, specific_force_world, config_.lidar_mount);
+  corruptImu(imu_, config_.imu, imu_rng_);
 }
 
 void DroneSimulator::setGoal(const Waypoint& goal) {

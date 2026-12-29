@@ -15,11 +15,12 @@ sudo apt install build-essential cmake pkg-config libeigen3-dev libyaml-cpp-dev 
   qt6-base-dev libgl1-mesa-dev
 ./build.sh
 ./build/lidar_sim_viewer
+./build.sh -i   # also install ~/.local/bin/lidar_sim_viewer and a desktop entry
 ```
 
 Run the viewer from the `lidar_sim` directory. It opens `config/params.yaml` in the current directory when that file exists. `./build.sh` passes `-DLIDAR_SIM_WITH_ROS=OFF`, so this build stays independent of any ROS workspace.
 
-`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the same parameters the ROS nodes use, and Save writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`; Save model as writes the edited model to a new file. Browse picks a YAML world or a PLY mesh, and another model file. Play runs the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. Decay, next to the point-size slider, is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
+`lidar_sim_viewer` reads `config/params.yaml`, `config/worlds/room_primitives.yaml` and the LiDAR model `config/lidars/ouster_os0_64.yaml`. The side panel edits the motion parameters the ROS nodes use, and the Save icon writes them back to the parameter file. The LiDAR list switches between the models of `config/lidars/`. LiDAR → Edit model changes a model, and Save model as writes it to a new file. Browse picks a YAML world or a PLY mesh, and the parameter file. The toolbar icons play the circle (`sim_motion`) or the drone mission (`sim_drone`); the speed box is 1x by default. View → Decay is how long returns stay on screen in simulation seconds (0 keeps the latest scan). Points are colored by world-frame height. Left drag orbits the view, right drag pans, the wheel zooms.
 
 ```bash
 ./build/lidar_sim_viewer --world my_world.yaml --lidar config/lidars/velodyne_vlp16.yaml --params my_params.yaml

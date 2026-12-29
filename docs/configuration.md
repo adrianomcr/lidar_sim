@@ -107,7 +107,7 @@ and range noise are the same as for a YAML world ([one revolution](lidar_model.m
 The device returns a distance per beam; the host turns that into the usual `LidarReturn`. YAML
 worlds stay on the CPU.
 
-The viewer and `sim_lidar` choose from the file extension. Browse in the viewer accepts both, and
+The viewer and `sim_lidar` choose from the file extension. Browse on the world path accepts both, and
 the launch argument `world` can be a PLY path. This needs a binary built with the CUDA toolkit
 (`nvcc` on the PATH at configure time). Without it, opening a PLY reports that the build has no
 CUDA. The Docker image does not install the toolkit, so a PLY scan is a host build.
@@ -201,6 +201,10 @@ The sensor itself is not in this section. A key of the model file left here, suc
 | `initial_position` | double[3] | [6, 6, 1] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Constant body orientation |
 | `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the body |
+| `imu/gyro_noise_stddev` | double | 0.0 | Gaussian stddev on each gyro axis [rad/s]. 0 disables it |
+| `imu/accel_noise_stddev` | double | 0.0 | Gaussian stddev on each accelerometer axis [m/s²]. 0 disables it |
+| `imu/gyro_bias` | double[3] | [0, 0, 0] | Constant gyro bias, IMU frame [rad/s] |
+| `imu/accel_bias` | double[3] | [0, 0, 0] | Constant accelerometer bias, IMU frame [m/s²] |
 | `trajectory/center` | double[3] | [0, 0, 6] | Circle center [m] |
 | `trajectory/radius` | double | 6.0 | [m] |
 | `trajectory/linear_speed` | double | 2.4 | Tangential speed [m/s]. Angular speed is this divided by the radius |
@@ -224,14 +228,18 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `min_attitude_control_altitude` | double | 5.0 | Take-off climb: attitude frozen until this altitude [m] |
 | `initial_position` | double[3] | [0, 0, 2] | [m] |
 | `initial_rpy_deg` | double[3] | [0, 0, 0] | Initial drone orientation |
-| `lidar_mount_rpy_deg` | double[3] | [15, 15, 0] | LiDAR orientation relative to the drone |
+| `lidar_mount_rpy_deg` | double[3] | [0, 0, 0] | LiDAR orientation relative to the drone |
+| `imu/gyro_noise_stddev` | double | 0.0 | Gaussian stddev on each gyro axis [rad/s]. 0 disables it |
+| `imu/accel_noise_stddev` | double | 0.0 | Gaussian stddev on each accelerometer axis [m/s²]. 0 disables it |
+| `imu/gyro_bias` | double[3] | [0, 0, 0] | Constant gyro bias, IMU frame [rad/s] |
+| `imu/accel_bias` | double[3] | [0, 0, 0] | Constant accelerometer bias, IMU frame [m/s²] |
 | `controller/cruise_speed` | double | 1.6666667 | $v_{\text{cruise}}$ [m/s] |
 | `controller/distance_gain` | double | 1.0 | $k_d$ [1/m] |
 | `controller/velocity_gain` | double | 1.5 | $k_v$ [1/s] |
 | `controller/attitude_gain` | double | 3.0 | $k_a$ [1/s] |
 | `controller/max_thrust_to_weight` | double | 1.3 | $\kappa$ |
 | `controller/max_yaw_rate` | double | 0.3 | $\omega_{z,\max}$ [rad/s] |
-| `waypoints` | list | 7 waypoints | `{time, position, yaw_deg}` entries with increasing times |
+| `waypoints` | list | 6 waypoints | `{time, position, yaw_deg}` entries with increasing times |
 | `lidar_marker/scale`, `color` | double[3], double[4] | as in `sim_motion` | LiDAR marker |
 | `setpoint_marker/scale`, `color` | double[3], double[4] | [0.4, 0.4, 0.4], [1, 0, 0, 0.7] | Waypoint marker |
 
@@ -260,24 +268,21 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 
 | Control | What it does |
 | --- | --- |
-| World / Params | Paths of the scene and the parameter file. Browse accepts a YAML world or a PLY mesh |
-| LiDAR | Model files of the folder of the current model (`config/lidars/` by default). Picking one loads it; Browse opens a model from anywhere |
-| Reload World / LiDAR / Params | Read the file again, dropping edits made in the form |
-| LiDAR model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes |
-| Save model as | Write the model fields to a new file in `config/lidars/` format. The file then appears in the LiDAR list |
-| LiDAR (settings) | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
+| File → Open world / Open parameters | Pick the scene (YAML world or PLY mesh) or the parameter file |
+| Scene | World and parameter paths, with Browse, and the LiDAR model list. Picking a model loads it |
+| LiDAR → Open model | Pick a model file from anywhere and add it to the list |
+| LiDAR → Edit model | The model file: rate, columns, rings and elevation, range, noise, spin. A file with `elevations_deg` shows its beam table and locks the ring boxes. Save model as writes a new file and selects it |
+| LiDAR → Sensor settings | `sim_lidar` block of `params.yaml`: skew, intensity, threads, static pose |
 | ROS | catkin build only. "Publish on ROS" makes the viewer the node `lidar_sim_viewer` ([topics](ros_interface.md#publishing-from-the-viewer)) |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Goal | Drone mode: when checked, the X, Y, Z sliders and the yaw dial move the drone target live, instead of the waypoints ([live goal](motion_models.md#live-goal)) |
 | Waypoints | Drone mission. Times must increase |
-| Apply | Rebuild the scanner and the motion model from the form. The file is not written |
-| Save | Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
-| Play / Pause / Reset | Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0` |
-| Speed | 0.5x to 20x. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
-| Decay | How long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
-| Point size | Slider beside Decay |
-| World, Points, Sensor, Path, Wire | Toggle the mesh, the cloud, the sensor axes, the trajectory and a wireframe |
-| Left drag / right drag / wheel | Orbit, pan, zoom. `F` frames the scene |
+| Apply | Icon. Rebuild the scanner and the motion model from the form. The file is not written. An asterisk means the form has edits |
+| Save | Icon. Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
+| Play / Pause / Reset / Fit | Icons. Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0`. Fit frames the scene (`F`) |
+| Speed | 0.5x to 20x, on the toolbar. The drone mission is about 100 s at 1x. Locked to 1x while publishing on ROS |
+| View | World, Points, Sensor, Path, and Wireframe, plus the point size and Decay. Decay is how long returns stay visible, in simulation seconds. 0 shows only the latest scan. Older points fade, then drop. This is not written to the parameter file |
+| Left drag / right drag / wheel | Orbit, pan, zoom |
 
 Returns are colored by world-frame height: blue at the lowest height seen since Apply, red at the
 highest. Mesh colors are display-only, chosen in `src/viewer/scene_mesh.cpp`. Planes are gray, or

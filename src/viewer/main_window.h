@@ -26,6 +26,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSlider;
+class QToolButton;
 class QSpinBox;
 class QTableWidget;
 class QTimer;
@@ -60,6 +61,13 @@ class MainWindow : public QMainWindow {
                    const QString& suffix);
   void addVector(QFormLayout* form, const QString& label, QDoubleSpinBox*& x, QDoubleSpinBox*& y,
                  QDoubleSpinBox*& z, double minimum, double maximum, const QString& suffix);
+  struct ImuForm {
+    QDoubleSpinBox* gyro_noise = nullptr;
+    QDoubleSpinBox* accel_noise = nullptr;
+    QDoubleSpinBox* gyro_bias[3] = {};
+    QDoubleSpinBox* accel_bias[3] = {};
+  };
+  void addImu(QFormLayout* form, ImuForm& imu);
   void browseWorld();
   void browseLidar();
   void browseParams();
@@ -88,6 +96,8 @@ class MainWindow : public QMainWindow {
   void frameView();
   void onTick();
   void markDirty();
+  /// An asterisk on Apply while the form differs from the running view.
+  void showApplyPending(bool pending);
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
@@ -110,9 +120,9 @@ class MainWindow : public QMainWindow {
   QComboBox* lidar_model_ = nullptr;  ///< Item data is the model file path.
   QLineEdit* params_path_ = nullptr;
   QComboBox* motion_mode_ = nullptr;
-  QPushButton* apply_button_ = nullptr;
-  QPushButton* play_button_ = nullptr;
-  QPushButton* pause_button_ = nullptr;
+  QToolButton* apply_button_ = nullptr;
+  QToolButton* play_button_ = nullptr;
+  QToolButton* pause_button_ = nullptr;
   QComboBox* speed_ = nullptr;
   QSlider* point_size_ = nullptr;
   QDoubleSpinBox* point_decay_ = nullptr;
@@ -161,6 +171,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* circle_normal_z_ = nullptr;
   QDoubleSpinBox* position_gain_ = nullptr;
   QDoubleSpinBox* velocity_gain_ = nullptr;
+  ImuForm motion_imu_;
 
   QDoubleSpinBox* drone_rate_ = nullptr;
   QDoubleSpinBox* drone_gravity_ = nullptr;
@@ -182,6 +193,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* attitude_gain_ = nullptr;
   QDoubleSpinBox* max_thrust_ = nullptr;
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
+  ImuForm drone_imu_;
 
   QCheckBox* goal_enabled_ = nullptr;
   QDoubleSpinBox* goal_position_[3] = {};

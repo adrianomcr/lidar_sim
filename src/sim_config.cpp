@@ -242,6 +242,33 @@ bool hasKey(const YAML::Node& node, const char* key) {
   return child && !child.IsNull();
 }
 
+/// Absent `imu` keeps an ideal measurement. A present block requires every field.
+ImuError readImu(const YAML::Node& parent, const std::string& path) {
+  ImuError imu;
+  if (!hasKey(parent, "imu")) {
+    return imu;
+  }
+  const YAML::Node node = requireMap(parent, "imu", path);
+  const std::string imu_path = path + "imu/";
+  imu.gyro_noise_stddev = readDouble(node, "gyro_noise_stddev", imu_path);
+  imu.accel_noise_stddev = readDouble(node, "accel_noise_stddev", imu_path);
+  imu.gyro_bias = readVector3(node, "gyro_bias", imu_path);
+  imu.accel_bias = readVector3(node, "accel_bias", imu_path);
+  if (imu.gyro_noise_stddev < 0.0 || imu.accel_noise_stddev < 0.0) {
+    throw std::runtime_error("'" + imu_path +
+                             "gyro_noise_stddev' and 'accel_noise_stddev' must not be negative");
+  }
+  return imu;
+}
+
+void writeImu(std::ostream& out, const ImuError& imu) {
+  out << "  imu:\n";
+  out << "    gyro_noise_stddev: " << formatNumber(imu.gyro_noise_stddev) << "\n";
+  out << "    accel_noise_stddev: " << formatNumber(imu.accel_noise_stddev) << "\n";
+  out << "    gyro_bias: " << formatVector(imu.gyro_bias) << "\n";
+  out << "    accel_bias: " << formatVector(imu.accel_bias) << "\n";
+}
+
 // The circle used to be two axes plus an angular speed. A file from before that change still loads:
 // linear_speed = angular_speed * radius, and the normal is first_axis × second_axis.
 void readTrajectory(const YAML::Node& trajectory, const std::string& path,
@@ -308,6 +335,7 @@ MotionSimulator::Config SimulationConfig::Motion::simulatorConfig() const {
   config.initial_position = initial_position;
   config.initial_orientation = quaternionFromRpyDegrees(initial_rpy_deg);
   config.lidar_mount = quaternionFromRpyDegrees(lidar_mount_rpy_deg);
+  config.imu = imu;
   config.trajectory.center = trajectory_center;
   config.trajectory.radius = trajectory_radius;
   config.trajectory.angular_speed =
@@ -326,6 +354,7 @@ DroneSimulator::Config SimulationConfig::Drone::simulatorConfig() const {
   config.initial_position = initial_position;
   config.initial_orientation = quaternionFromRpyDegrees(initial_rpy_deg);
   config.lidar_mount = quaternionFromRpyDegrees(lidar_mount_rpy_deg);
+  config.imu = imu;
   config.controller.gravity = gravity;
   config.controller.cruise_speed = cruise_speed;
   config.controller.distance_gain = distance_gain;
@@ -394,6 +423,7 @@ SimulationConfig::Motion parseMotionParams(const YAML::Node& node, const std::st
   motion.initial_position = readVector3(node, "initial_position", path);
   motion.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
   motion.lidar_mount_rpy_deg = readVector3(node, "lidar_mount_rpy_deg", path);
+  motion.imu = readImu(node, path);
   const YAML::Node trajectory = requireMap(node, "trajectory", path);
   readTrajectory(trajectory, path + "trajectory/", motion);
   const YAML::Node tracking = requireMap(node, "tracking", path);
@@ -416,6 +446,7 @@ SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::stri
   drone.initial_position = readVector3(node, "initial_position", path);
   drone.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
   drone.lidar_mount_rpy_deg = readVector3(node, "lidar_mount_rpy_deg", path);
+  drone.imu = readImu(node, path);
   const YAML::Node controller = requireMap(node, "controller", path);
   const std::string controller_path = path + "controller/";
   drone.cruise_speed = readDouble(controller, "cruise_speed", controller_path);
@@ -552,7 +583,9 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  start_delay: " << formatNumber(motion.start_delay) << "\n";
   out << "  initial_position: " << formatVector(motion.initial_position) << "\n";
   out << "  initial_rpy_deg: " << formatVector(motion.initial_rpy_deg) << "\n";
-  out << "  lidar_mount_rpy_deg: " << formatVector(motion.lidar_mount_rpy_deg) << "\n\n";
+  out << "  lidar_mount_rpy_deg: " << formatVector(motion.lidar_mount_rpy_deg) << "\n";
+  writeImu(out, motion.imu);
+  out << "\n";
   out << "  trajectory:\n";
   out << "    center: " << formatVector(motion.trajectory_center) << "\n";
   out << "    radius: " << formatNumber(motion.trajectory_radius) << "\n";
@@ -577,7 +610,9 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
       << "\n";
   out << "  initial_position: " << formatVector(drone.initial_position) << "\n";
   out << "  initial_rpy_deg: " << formatVector(drone.initial_rpy_deg) << "\n";
-  out << "  lidar_mount_rpy_deg: " << formatVector(drone.lidar_mount_rpy_deg) << "\n\n";
+  out << "  lidar_mount_rpy_deg: " << formatVector(drone.lidar_mount_rpy_deg) << "\n";
+  writeImu(out, drone.imu);
+  out << "\n";
   out << "  controller:\n";
   out << "    cruise_speed: " << formatNumber(drone.cruise_speed) << "\n";
   out << "    distance_gain: " << formatNumber(drone.distance_gain) << "\n";
