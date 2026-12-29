@@ -254,7 +254,8 @@ An older file that still has `angular_speed`, `first_axis` and `second_axis` loa
 | `controller/attitude_gain` | double | 3.0 | $k_a$ [1/s] |
 | `controller/max_thrust_to_weight` | double | 1.3 | $\kappa$ |
 | `controller/max_yaw_rate` | double | 0.3 | $\omega_{z,\max}$ [rad/s] |
-| `waypoints` | list | 6 waypoints | `{time, position, yaw_deg}` entries with increasing times |
+| `arrival_distance` | double | 0.5 | A waypoint is reached inside this distance [m]. Optional |
+| `waypoints` | list | 6 waypoints | `{hold, position, yaw_deg}`. `hold` is seconds to stay after arrival. The last waypoint is never left |
 | `lidar_marker/scale`, `color` | double[3], double[4] | as in `sim_motion` | LiDAR marker |
 | `setpoint_marker/scale`, `color` | double[3], double[4] | [0.4, 0.4, 0.4], [1, 0, 0, 0.7] | Waypoint marker |
 
@@ -291,7 +292,7 @@ plays. Arguments with `:=`, such as `__name:=viewer2` or a topic remapping, go t
 | ROS | catkin build only. "Publish on ROS" makes the viewer the node `lidar_sim_viewer` ([topics](ros_interface.md#publishing-from-the-viewer)) |
 | Motion | Static pose, Circle (`sim_motion`) or Drone (`sim_drone`) |
 | Goal | Drone mode: when checked, the X, Y, Z sliders and the yaw dial move the drone target live, instead of the waypoints ([live goal](motion_models.md#live-goal)) |
-| Waypoints | Drone mission. Times must increase |
+| Waypoints | Drone mission. Hold is how long to stay after arrival. Add appends, Insert puts one at the selected row. Hold Shift and drag the frame: each axis has arrows both ways, and the ring yaws. A plain left drag orbits. With the goal checked, that frame moves the goal |
 | Apply | Icon. Rebuild the scanner and the motion model from the form. The file is not written. An asterisk means the form has edits |
 | Save | Icon. Write `params.yaml` (frame names and RViz marker styles are kept) and apply it |
 | Play / Pause / Reset / Fit | Icons. Integrate the circle or the drone, or repeat the static scan. Reset returns to `t = 0`. Fit frames the scene (`F`) |

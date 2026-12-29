@@ -148,10 +148,18 @@ std::vector<WaypointSpec> readWaypoints(const YAML::Node& parent, const std::str
     const YAML::Node entry = list[i];
     const std::string name = path + "waypoints[" + std::to_string(i) + "]/";
     if (!entry.IsMap()) {
-      throw std::runtime_error("'" + name + "' must be {time, position, yaw_deg}");
+      throw std::runtime_error("'" + name + "' must be {hold, position, yaw_deg}");
+    }
+    if (entry["time"] && !entry["hold"]) {
+      throw std::runtime_error("'" + name +
+                               "time' is no longer used. Replace it with 'hold', the seconds to "
+                               "stay after the drone arrives");
     }
     WaypointSpec waypoint;
-    waypoint.time = readDouble(entry, "time", name);
+    waypoint.hold = readDouble(entry, "hold", name);
+    if (!(waypoint.hold >= 0.0) || !std::isfinite(waypoint.hold)) {
+      throw std::runtime_error("'" + name + "hold' must be zero or positive");
+    }
     waypoint.position = readVector3(entry, "position", name);
     waypoint.yaw_deg = readDouble(entry, "yaw_deg", name);
     waypoints.push_back(waypoint);
@@ -365,10 +373,11 @@ DroneSimulator::Config SimulationConfig::Drone::simulatorConfig() const {
   config.controller.attitude_gain = attitude_gain;
   config.controller.max_thrust_to_weight = max_thrust_to_weight;
   config.controller.max_yaw_rate = max_yaw_rate;
+  config.arrival_distance = arrival_distance;
   config.waypoints.reserve(waypoints.size());
   for (const WaypointSpec& spec : waypoints) {
     Waypoint waypoint;
-    waypoint.time = spec.time;
+    waypoint.hold = spec.hold;
     waypoint.position = spec.position;
     waypoint.yaw = degToRad(spec.yaw_deg);
     config.waypoints.push_back(waypoint);
@@ -464,6 +473,12 @@ SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::stri
   drone.attitude_gain = readDouble(controller, "attitude_gain", controller_path);
   drone.max_thrust_to_weight = readDouble(controller, "max_thrust_to_weight", controller_path);
   drone.max_yaw_rate = readDouble(controller, "max_yaw_rate", controller_path);
+  if (hasKey(node, "arrival_distance")) {
+    drone.arrival_distance = readDouble(node, "arrival_distance", path);
+  }
+  if (!(drone.arrival_distance > 0.0) || !std::isfinite(drone.arrival_distance)) {
+    throw std::runtime_error("'" + path + "arrival_distance' must be positive");
+  }
   drone.waypoints = readWaypoints(node, path);
   drone.lidar_marker = readMarker(node, "lidar_marker", path);
   drone.setpoint_marker = readMarker(node, "setpoint_marker", path);
@@ -690,9 +705,10 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "    attitude_gain: " << formatNumber(drone.attitude_gain) << "\n";
   out << "    max_thrust_to_weight: " << formatNumber(drone.max_thrust_to_weight) << "\n";
   out << "    max_yaw_rate: " << formatNumber(drone.max_yaw_rate) << "\n\n";
+  out << "  arrival_distance: " << formatNumber(drone.arrival_distance) << "\n";
   out << "  waypoints:\n";
   for (const WaypointSpec& waypoint : drone.waypoints) {
-    out << "    - {time: " << formatNumber(waypoint.time)
+    out << "    - {hold: " << formatNumber(waypoint.hold)
         << ", position: " << formatVector(waypoint.position)
         << ", yaw_deg: " << formatNumber(waypoint.yaw_deg) << "}\n";
   }

@@ -35,6 +35,18 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   void setWireframe(bool enabled);
   void setPointSize(float pixels);
 
+  /// One mission waypoint the view can select and drag. `yaw` is radians.
+  struct WaypointMarker {
+    Eigen::Vector3d position = Eigen::Vector3d::Zero();
+    double yaw = 0.0;
+  };
+  /// Draws every marker. `selected` gets the move axes and the yaw ring; -1 selects none.
+  void setWaypointMarkers(std::vector<WaypointMarker> markers, int selected);
+  /// Clicking a marker selects it. Dragging an axis or the ring reports the new pose.
+  void setWaypointHandlers(std::function<void(int index)> on_select,
+                           std::function<void(int index, const Eigen::Vector3d& position, double yaw)>
+                               on_pose);
+
   /// Called for Space when this widget has focus. F always frames the last scene.
   void setSpaceHandler(std::function<void()> handler) { on_space_ = std::move(handler); }
 
@@ -46,6 +58,7 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   void paintGL() override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
 
@@ -70,7 +83,15 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   void uploadTextured();
   void destroyTextured();
   void draw(const Buffer& buffer, GLenum mode);
+  Eigen::Matrix4f mvpMatrix() const;
   Eigen::Matrix4f viewMatrix() const;
+  Eigen::Vector2f projectPoint(const Eigen::Vector3d& world) const;
+  /// Center of the yaw ring, raised above the XY arrows so the two can be grabbed apart.
+  Eigen::Vector3d yawRingCenter(const Eigen::Vector3d& origin) const;
+  void rebuildGizmos();
+  enum class Grab { None, Body, X, Y, Z, Yaw };
+  Grab grabAt(const QPoint& pos, int& index) const;
+  void dragGrab(const QPoint& pos);
   Eigen::Vector3f cameraRight() const;
   Eigen::Vector3f cameraUp() const;
 
@@ -91,6 +112,7 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   Buffer points_;
   Buffer sensor_;
   Buffer path_;
+  Buffer gizmo_;
 
   std::vector<float> opaque_vertices_;
   std::vector<unsigned int> opaque_indices_;
@@ -101,6 +123,18 @@ class SceneView : public QOpenGLWidget, protected QOpenGLExtraFunctions {
   std::vector<float> point_vertices_;
   std::vector<float> sensor_lines_;
   std::vector<float> path_lines_;
+  std::vector<float> gizmo_lines_;
+  std::vector<WaypointMarker> waypoints_;
+  int selected_waypoint_ = -1;
+  bool gizmo_dirty_ = false;
+  Grab grab_ = Grab::None;
+  int grab_index_ = -1;
+  Eigen::Vector3d grab_position_ = Eigen::Vector3d::Zero();
+  double grab_yaw_ = 0.0;
+  QPoint grab_mouse_;
+  double grab_pointer_ = 0.0;
+  std::function<void(int)> on_waypoint_select_;
+  std::function<void(int, const Eigen::Vector3d&, double)> on_waypoint_pose_;
   bool functions_ready_ = false;
   bool opaque_dirty_ = false;
   bool planes_dirty_ = false;

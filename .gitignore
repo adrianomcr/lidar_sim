@@ -1,2 +1,4 @@
 build/*
 todo*
+.cursor/*
+.claude/*

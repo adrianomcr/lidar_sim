@@ -144,7 +144,7 @@ int runCheck(const std::string& world_path, const std::string& lidar_path,
       ok = false;
     }
     if (!config.drone.waypoints.empty()) {
-      check("waypoint_time", config.drone.waypoints.front().time, again.drone.waypoints.front().time);
+      check("waypoint_hold", config.drone.waypoints.front().hold, again.drone.waypoints.front().hold);
       check("waypoint_yaw", config.drone.waypoints.front().yaw_deg,
             again.drone.waypoints.front().yaw_deg);
     }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "lidar_sim/math_utils.h"
 #include "lidar_sim/return_channel.h"
 
 namespace lidar_sim {
@@ -204,6 +205,12 @@ void SimulationSession::clearDroneGoal() {
   ++goal_revision_;
 }
 
+void SimulationSession::setDroneWaypoints(std::vector<WaypointSpec> waypoints) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  pending_waypoints_ = std::move(waypoints);
+  ++waypoint_revision_;
+}
+
 void SimulationSession::setSink(std::shared_ptr<SimulationSink> sink) {
   std::lock_guard<std::mutex> lock(mutex_);
   sink_ = std::move(sink);
@@ -271,6 +278,39 @@ bool SimulationSession::applyDroneGoal(bool force) {
   return true;
 }
 
+bool SimulationSession::applyDroneWaypoints() {
+  std::vector<WaypointSpec> specs;
+  std::uint64_t revision = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    revision = waypoint_revision_;
+    if (revision == applied_waypoint_revision_) {
+      return false;
+    }
+    specs = pending_waypoints_;
+  }
+  applied_waypoint_revision_ = revision;
+  if (specs.empty() || !drone_) {
+    return false;
+  }
+  std::vector<Waypoint> mission;
+  mission.reserve(specs.size());
+  for (const WaypointSpec& spec : specs) {
+    Waypoint waypoint;
+    waypoint.hold = spec.hold;
+    waypoint.position = spec.position;
+    waypoint.yaw = degToRad(spec.yaw_deg);
+    mission.push_back(waypoint);
+  }
+  try {
+    drone_->setMission(std::move(mission));
+  } catch (const std::exception&) {
+    return false;
+  }
+  config_.drone.waypoints = std::move(specs);
+  return true;
+}
+
 SimulationSession::Snapshot SimulationSession::snapshotFor(std::uint64_t point_revision,
                                                            std::uint64_t line_revision) const {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -320,7 +360,9 @@ void SimulationSession::threadMain() {
 
   while (!stop_) {
     refreshCloudIfDisplayChanged();
-    if (applyDroneGoal() && !playing_) {
+    const bool goal_changed = applyDroneGoal();
+    const bool waypoints_changed = applyDroneWaypoints();
+    if ((goal_changed || waypoints_changed) && !playing_) {
       publishLines();
     }
     if (reset_requested_.exchange(false)) {
@@ -768,12 +810,18 @@ std::vector<float> SimulationSession::makePathLines(const Eigen::Vector3d& posit
   }
   if (drone_) {
     const Waypoint& target = drone_->target();
-    for (const WaypointSpec& waypoint : config_.drone.waypoints) {
-      const bool active = !drone_->hasGoal() && std::abs(waypoint.time - target.time) < 1e-9;
-      if (active) {
-        addCross(lines, waypoint.position, 0.75, 1.0f, 0.86f, 0.25f);
+    const int active = drone_->missionIndex();
+    for (int i = 0; i < static_cast<int>(config_.drone.waypoints.size()); ++i) {
+      const WaypointSpec& waypoint = config_.drone.waypoints[static_cast<std::size_t>(i)];
+      if (i > 0) {
+        addLine(lines, config_.drone.waypoints[static_cast<std::size_t>(i - 1)].position,
+                waypoint.position, 0.72f, 0.62f, 0.48f);
+      }
+      const bool current = !drone_->hasGoal() && i == active;
+      if (current) {
+        addCross(lines, waypoint.position, 0.45, 1.0f, 0.86f, 0.25f);
       } else {
-        addCross(lines, waypoint.position, 0.35, 0.95f, 0.38f, 0.30f);
+        addCross(lines, waypoint.position, 0.28, 0.95f, 0.55f, 0.28f);
       }
     }
     if (drone_->hasGoal()) {

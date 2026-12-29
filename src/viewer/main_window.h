@@ -103,6 +103,11 @@ class MainWindow : public QMainWindow {
   /// Height, Flat, then the fields `model` publishes.
   void rebuildColorMenu(const LidarModel& model);
   void setWaypoints(const std::vector<WaypointSpec>& waypoints);
+  /// Sends the table to the running drone and redraws the 3D handles.
+  void pushWaypoints();
+  void refreshWaypointHandles();
+  /// Inserts a waypoint at `row`, shifting the later ones down. `row == count` appends.
+  void insertWaypoint(int row);
   /// Live drone goal: x, y, z sliders and a yaw dial. Not part of the parameter file.
   QGroupBox* buildGoalBox(QWidget* parent);
   void setGoalEnabled(bool enabled);
@@ -200,6 +205,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* attitude_gain_ = nullptr;
   QDoubleSpinBox* max_thrust_ = nullptr;
   QDoubleSpinBox* max_yaw_rate_ = nullptr;
+  QDoubleSpinBox* arrival_distance_ = nullptr;
   ImuForm drone_imu_;
 
   QCheckBox* goal_enabled_ = nullptr;

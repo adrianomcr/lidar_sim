@@ -72,6 +72,9 @@ class SimulationSession {
   /// Drone mode: fly to `goal` instead of the waypoints. Kept across start() and resetTime().
   void setDroneGoal(const Waypoint& goal);
   void clearDroneGoal();
+  /// Replaces the mission of a running drone without resetting the clock. Positions edited in
+  /// the view arrive here.
+  void setDroneWaypoints(std::vector<WaypointSpec> waypoints);
   /// Streams the run to `sink` while it plays, one motion step per wall-clock step, so its
   /// timing follows the wall clock. Null detaches it. Kept across start().
   void setSink(std::shared_ptr<SimulationSink> sink);
@@ -100,6 +103,7 @@ class SimulationSession {
   /// Hands a goal changed by the GUI, or any goal with `force`, to the drone. Returns true when
   /// the drone got it.
   bool applyDroneGoal(bool force = false);
+  bool applyDroneWaypoints();
   /// The sink, after telling a newly attached one about the run. Simulation thread only.
   std::shared_ptr<SimulationSink> activeSink();
   MotionSample motionSample() const;
@@ -155,12 +159,15 @@ class SimulationSession {
 
   /// Revision of the goal the drone flies to. Thread side only.
   std::uint64_t applied_goal_revision_ = 0;
+  std::uint64_t applied_waypoint_revision_ = 0;
 
   mutable std::mutex mutex_;
   Snapshot published_;
   bool goal_enabled_ = false;  ///< Guarded by mutex_, like goal_ and goal_revision_.
   Waypoint goal_;
   std::uint64_t goal_revision_ = 0;
+  std::vector<WaypointSpec> pending_waypoints_;
+  std::uint64_t waypoint_revision_ = 0;
   std::shared_ptr<SimulationSink> sink_;  ///< Guarded by mutex_, like sink_started_.
   bool sink_started_ = false;
   std::atomic<bool> stop_{false};

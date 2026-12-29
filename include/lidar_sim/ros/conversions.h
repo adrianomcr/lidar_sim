@@ -63,7 +63,7 @@ geometry_msgs::TransformStamped toGroundTruthTransform(const Eigen::Vector3d& po
                                                        const SimulationConfig::Lidar& params,
                                                        const ros::Time& stamp);
 
-/// Position and yaw of `waypoint`; its time is dropped.
+/// Position and yaw of `waypoint`; its hold is dropped.
 geometry_msgs::Pose toPoseMsg(const Waypoint& waypoint);
 
 /// Position and yaw of `pose`. An all-zero orientation, as sent by a message that only sets the

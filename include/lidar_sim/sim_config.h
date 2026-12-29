@@ -25,8 +25,9 @@ struct MarkerStyle {
 };
 
 /// One waypoint as written in params.yaml. `yaw_deg` is degrees; `DroneSimulator` wants radians.
+/// `hold` is how long to stay after the drone arrives, before the next waypoint.
 struct WaypointSpec {
-  double time = 0.0;
+  double hold = 0.0;
   Eigen::Vector3d position = Eigen::Vector3d::Zero();
   double yaw_deg = 0.0;
 };
@@ -127,6 +128,8 @@ struct SimulationConfig {
     double attitude_gain = 1.0;
     double max_thrust_to_weight = 1.3;
     double max_yaw_rate = 0.3;
+    /// Distance at which a waypoint counts as reached [m].
+    double arrival_distance = 0.5;
     std::vector<WaypointSpec> waypoints;
     MarkerStyle lidar_marker;
     MarkerStyle setpoint_marker;
