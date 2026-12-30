@@ -30,8 +30,8 @@ namespace lidar_sim {
 /// `lidar_frame`. Each point is in the sensor frame at its firing, and the transform is the
 /// pose at the start of that revolution.
 /// Parameters are the `sim_lidar` section of config/params.yaml plus `lidar_file` (a LiDAR model
-/// in config/lidars/) and `world_file`, read from the private namespace. A `.ply` world file is a
-/// triangle mesh ray-cast on the GPU; any other file is a YAML world ray-cast on the CPU.
+/// in config/lidars/) and `world_file`, read from the private namespace. A `.ply` or `.obj` world
+/// file is a triangle mesh ray-cast on the GPU; any other file is a YAML world ray-cast on the CPU.
 class LidarSimNode {
  public:
   /// @throws std::runtime_error on missing parameters or an invalid model or world file.

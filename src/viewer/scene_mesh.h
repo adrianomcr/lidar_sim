@@ -10,15 +10,27 @@
 
 namespace lidar_sim {
 
+/// One textured draw. Vertices are px, py, pz, nx, ny, nz, u, v.
+/// `rgb` is width * height * 3, top row first, the same order as MeshImage.
+struct TexturedSurface {
+  std::vector<float> vertices;
+  std::vector<unsigned int> indices;
+  int width = 0;
+  int height = 0;
+  std::vector<unsigned char> rgb;
+};
+
 /// Triangle meshes used to draw a world file.
 ///
-/// Vertices are packed as px, py, pz, nx, ny, nz, r, g, b. Planes are separate because the viewer
-/// draws them translucent: a closed hangar would otherwise hide the sensor and the points inside.
+/// Untextured vertices are packed as px, py, pz, nx, ny, nz, r, g, b. Planes are separate because
+/// the viewer draws them translucent: a closed hangar would otherwise hide the sensor and the
+/// points inside. Textured triangles are split out so each image can be bound on its own.
 struct SceneMesh {
   std::vector<float> opaque_vertices;
   std::vector<unsigned int> opaque_indices;
   std::vector<float> plane_vertices;
   std::vector<unsigned int> plane_indices;
+  std::vector<TexturedSurface> textured;
   Eigen::Vector3d bounds_min = Eigen::Vector3d::Zero();
   Eigen::Vector3d bounds_max = Eigen::Vector3d::Zero();
 
@@ -34,7 +46,8 @@ struct SceneMesh {
 /// picture of the surfaces the rays can hit, not an extra solid.
 SceneMesh buildSceneMesh(const std::vector<PrimitiveSpec>& objects);
 
-/// Flat-shaded triangles of a PLY mesh, in the same vertex layout as a world mesh.
+/// Flat-shaded triangles of a PLY or OBJ mesh. Vertex colors, face colors, material colors and
+/// textures are kept. A triangle with none of those uses the neutral mesh color.
 SceneMesh buildSceneMesh(const TriangleMesh& mesh);
 
 }  // namespace lidar_sim

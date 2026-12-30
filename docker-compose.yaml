@@ -14,6 +14,14 @@ services:
       - LIBGL_ALWAYS_INDIRECT=1                               # Enable indirect OpenGL rendering, often required when running in virtualized or containerized environments
       # - XAUTHORITY=/tmp/.docker.xauth                         # Use X11 authorization with xauth for secure access to the X server
     runtime: nvidia                    # Use NVIDIA runtime for GPU acceleration
+    # Expose every host GPU. The driver stays on the host; the image only has the CUDA toolkit.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     privileged: true                   # Needed for access to certain system resources
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix              # Allow GUI apps inside the container to connect to the host's X server

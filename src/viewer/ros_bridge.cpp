@@ -215,7 +215,8 @@ void RosBridge::onScan(double start_time, const TimedPose& reference,
   const SimulationConfig::Lidar& lidar = impl_->config.lidar;
   impl_->tf_broadcaster.sendTransform(
       toGroundTruthTransform(reference.position, reference.orientation, lidar, stamp));
-  toPointCloud2(returns, lidar.lidar_frame, stamp, impl_->cloud, impl_->point_time);
+  toPointCloud2(returns, lidar.lidar_frame, stamp, impl_->cloud, impl_->point_time, lidar.signal,
+                lidar.reflectivity, lidar.publish_ring, static_cast<float>(lidar.intensity));
   impl_->cloud_pub.publish(impl_->cloud);
 }
 

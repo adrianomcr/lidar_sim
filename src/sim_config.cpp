@@ -148,10 +148,18 @@ std::vector<WaypointSpec> readWaypoints(const YAML::Node& parent, const std::str
     const YAML::Node entry = list[i];
     const std::string name = path + "waypoints[" + std::to_string(i) + "]/";
     if (!entry.IsMap()) {
-      throw std::runtime_error("'" + name + "' must be {time, position, yaw_deg}");
+      throw std::runtime_error("'" + name + "' must be {hold, position, yaw_deg}");
+    }
+    if (entry["time"] && !entry["hold"]) {
+      throw std::runtime_error("'" + name +
+                               "time' is no longer used. Replace it with 'hold', the seconds to "
+                               "stay after the drone arrives");
     }
     WaypointSpec waypoint;
-    waypoint.time = readDouble(entry, "time", name);
+    waypoint.hold = readDouble(entry, "hold", name);
+    if (!(waypoint.hold >= 0.0) || !std::isfinite(waypoint.hold)) {
+      throw std::runtime_error("'" + name + "hold' must be zero or positive");
+    }
     waypoint.position = readVector3(entry, "position", name);
     waypoint.yaw_deg = readDouble(entry, "yaw_deg", name);
     waypoints.push_back(waypoint);
@@ -319,6 +327,9 @@ LidarConfig SimulationConfig::Lidar::scannerConfig(const LidarModel& model) cons
   config.disable_skew = disable_skew;
   config.intensity = static_cast<float>(intensity);
   config.num_threads = num_threads;
+  config.signal = model.signal;
+  config.reflectivity = model.reflectivity;
+  config.publish_ring = model.publish_ring;
   return config;
 }
 
@@ -362,10 +373,11 @@ DroneSimulator::Config SimulationConfig::Drone::simulatorConfig() const {
   config.controller.attitude_gain = attitude_gain;
   config.controller.max_thrust_to_weight = max_thrust_to_weight;
   config.controller.max_yaw_rate = max_yaw_rate;
+  config.arrival_distance = arrival_distance;
   config.waypoints.reserve(waypoints.size());
   for (const WaypointSpec& spec : waypoints) {
     Waypoint waypoint;
-    waypoint.time = spec.time;
+    waypoint.hold = spec.hold;
     waypoint.position = spec.position;
     waypoint.yaw = degToRad(spec.yaw_deg);
     config.waypoints.push_back(waypoint);
@@ -407,6 +419,12 @@ SimulationConfig::Lidar parseLidarParams(const YAML::Node& node, const std::stri
   }
   lidar.disable_skew = readBool(node, "disable_skew", path);
   lidar.intensity = readDouble(node, "intensity", path);
+  if (hasKey(node, "default_reflectivity")) {
+    lidar.default_reflectivity = readDouble(node, "default_reflectivity", path);
+  }
+  if (!(lidar.default_reflectivity >= 0.0) || !std::isfinite(lidar.default_reflectivity)) {
+    throw std::runtime_error("'" + path + "default_reflectivity' must be zero or positive");
+  }
   lidar.num_threads = readInt(node, "num_threads", path);
   lidar.initial_position = readVector3(node, "initial_position", path);
   lidar.initial_rpy_deg = readVector3(node, "initial_rpy_deg", path);
@@ -455,10 +473,65 @@ SimulationConfig::Drone parseDroneParams(const YAML::Node& node, const std::stri
   drone.attitude_gain = readDouble(controller, "attitude_gain", controller_path);
   drone.max_thrust_to_weight = readDouble(controller, "max_thrust_to_weight", controller_path);
   drone.max_yaw_rate = readDouble(controller, "max_yaw_rate", controller_path);
+  if (hasKey(node, "arrival_distance")) {
+    drone.arrival_distance = readDouble(node, "arrival_distance", path);
+  }
+  if (!(drone.arrival_distance > 0.0) || !std::isfinite(drone.arrival_distance)) {
+    throw std::runtime_error("'" + path + "arrival_distance' must be positive");
+  }
   drone.waypoints = readWaypoints(node, path);
   drone.lidar_marker = readMarker(node, "lidar_marker", path);
   drone.setpoint_marker = readMarker(node, "setpoint_marker", path);
   return drone;
+}
+
+ReturnChannel readReturnChannel(const YAML::Node& parent, const char* key, const std::string& path,
+                                bool signal) {
+  ReturnChannel channel;
+  if (!hasKey(parent, key)) {
+    return channel;
+  }
+  const YAML::Node node = requireMap(parent, key, path);
+  const std::string nested = path + key + "/";
+  channel.enabled = true;
+  channel.field = readString(node, "field", nested);
+  if (channel.field.empty() || channel.field == "x" || channel.field == "y" || channel.field == "z" ||
+      channel.field == "ring" || channel.field == "time" || channel.field == "t" ||
+      channel.field == "azimuth" || channel.field == "distance" || channel.field == "return_number") {
+    throw std::runtime_error("'" + nested + "field' cannot be '" + channel.field + "'");
+  }
+  channel.datatype = readInt(node, "datatype", nested);
+  if (channel.datatype < 1 || channel.datatype > 8) {
+    throw std::runtime_error("'" + nested + "datatype' must be a PointField code from 1 to 8");
+  }
+  channel.scale = readDouble(node, "scale", nested);
+  channel.minimum = readDouble(node, "minimum", nested);
+  channel.maximum = readDouble(node, "maximum", nested);
+  if (!(channel.maximum >= channel.minimum)) {
+    throw std::runtime_error("'" + nested + "maximum' must be at least 'minimum'");
+  }
+  if (signal) {
+    channel.reference_range = readDouble(node, "reference_range", nested);
+    if (!(channel.reference_range > 0.0)) {
+      throw std::runtime_error("'" + nested + "reference_range' must be positive");
+    }
+  }
+  return channel;
+}
+
+void writeReturnChannel(std::ostream& out, const char* key, const ReturnChannel& channel, bool signal) {
+  if (!channel.enabled) {
+    return;
+  }
+  out << key << ":\n";
+  out << "  field: " << channel.field << "\n";
+  out << "  datatype: " << channel.datatype << "\n";
+  out << "  scale: " << formatNumber(channel.scale) << "\n";
+  if (signal) {
+    out << "  reference_range: " << formatNumber(channel.reference_range) << "\n";
+  }
+  out << "  minimum: " << formatNumber(channel.minimum) << "\n";
+  out << "  maximum: " << formatNumber(channel.maximum) << "\n";
 }
 
 LidarModel parseLidarModel(const YAML::Node& node, const std::string& path) {
@@ -497,6 +570,14 @@ LidarModel parseLidarModel(const YAML::Node& node, const std::string& path) {
   model.range_noise_stddev = readDouble(node, "range_noise_stddev", path);
   model.counterclockwise = readBool(node, "counterclockwise", path);
   model.azimuth_offset_deg = readDouble(node, "azimuth_offset_deg", path);
+  model.signal = readReturnChannel(node, "signal", path, true);
+  model.reflectivity = readReturnChannel(node, "reflectivity", path, false);
+  if (model.signal.enabled && model.reflectivity.enabled && model.signal.field == model.reflectivity.field) {
+    throw std::runtime_error("'" + path + "signal' and 'reflectivity' cannot share a field name");
+  }
+  if (hasKey(node, "publish_ring")) {
+    model.publish_ring = readBool(node, "publish_ring", path);
+  }
   return model;
 }
 
@@ -532,6 +613,9 @@ void saveLidarModel(const std::string& path, const LidarModel& model) {
   out << "range_noise_stddev: " << formatNumber(model.range_noise_stddev) << "\n";
   out << "counterclockwise: " << (model.counterclockwise ? "true" : "false") << "\n";
   out << "azimuth_offset_deg: " << formatNumber(model.azimuth_offset_deg) << "\n";
+  writeReturnChannel(out, "signal", model.signal, true);
+  writeReturnChannel(out, "reflectivity", model.reflectivity, false);
+  out << "publish_ring: " << (model.publish_ring ? "true" : "false") << "\n";
   writeFileAtomically(path, out.str());
 }
 
@@ -570,6 +654,7 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "  point_time: " << lidar.point_time << "\n\n";
   out << "  disable_skew: " << (lidar.disable_skew ? "true" : "false") << "\n";
   out << "  intensity: " << formatNumber(lidar.intensity) << "\n";
+  out << "  default_reflectivity: " << formatNumber(lidar.default_reflectivity) << "\n";
   out << "  num_threads: " << lidar.num_threads << "\n\n";
   out << "  initial_position: " << formatVector(lidar.initial_position) << "\n";
   out << "  initial_rpy_deg: " << formatVector(lidar.initial_rpy_deg) << "\n\n";
@@ -620,9 +705,10 @@ void saveSimulationConfig(const std::string& path, const SimulationConfig& confi
   out << "    attitude_gain: " << formatNumber(drone.attitude_gain) << "\n";
   out << "    max_thrust_to_weight: " << formatNumber(drone.max_thrust_to_weight) << "\n";
   out << "    max_yaw_rate: " << formatNumber(drone.max_yaw_rate) << "\n\n";
+  out << "  arrival_distance: " << formatNumber(drone.arrival_distance) << "\n";
   out << "  waypoints:\n";
   for (const WaypointSpec& waypoint : drone.waypoints) {
-    out << "    - {time: " << formatNumber(waypoint.time)
+    out << "    - {hold: " << formatNumber(waypoint.hold)
         << ", position: " << formatVector(waypoint.position)
         << ", yaw_deg: " << formatNumber(waypoint.yaw_deg) << "}\n";
   }

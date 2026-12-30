@@ -14,3 +14,15 @@ max_range: 120.0
 range_noise_stddev: 0.01
 counterclockwise: false     # clockwise seen from above
 azimuth_offset_deg: 180.0   # first firing towards -x
+
+# The ROS driver publishes calibrated reflectivity as float32 intensity. There is no raw signal field.
+# 100 is a 100% Lambertian target. 101 to 255 are retroreflectors, a surface reflectivity above 1.
+# datatype 7 is float32. publish_ring adds uint16 field ring (datatype 4).
+reflectivity:
+  field: intensity
+  datatype: 7
+  scale: 100
+  minimum: 0
+  maximum: 255
+publish_ring: true
+

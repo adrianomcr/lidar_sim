@@ -26,3 +26,23 @@ max_range: 45.0
 range_noise_stddev: 0.01
 counterclockwise: false     # clockwise seen from above
 azimuth_offset_deg: 180.0   # first column fired towards -x, the connector side
+
+# Raw signal and range-corrected reflectivity, as ouster_ros::Point publishes them.
+# datatype is a sensor_msgs/PointField code: 7 float32, 4 uint16.
+# Signal is the photon count of a 100% Lambertian target at reference_range, falling with range squared.
+# Reflectivity 255 is that same target at any range. A surface reflectivity above 1 is retroreflective.
+signal:
+  field: intensity
+  datatype: 7
+  scale: 65535
+  reference_range: 1.0
+  minimum: 0
+  maximum: 65535
+reflectivity:
+  field: reflectivity
+  datatype: 4
+  scale: 255
+  minimum: 1
+  maximum: 65535
+publish_ring: true
+

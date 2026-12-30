@@ -1,5 +1,6 @@
 #include "lidar_sim/world_file.h"
 
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 
@@ -124,6 +125,12 @@ PrimitiveSpec readObject(const YAML::Node& object) {
       break;
   }
   spec.constraints = readConstraints(object);
+  if (object["reflectivity"]) {
+    spec.reflectivity = object["reflectivity"].as<double>();
+    if (!(spec.reflectivity >= 0.0) || !std::isfinite(spec.reflectivity)) {
+      throw std::runtime_error("'reflectivity' must be zero or positive");
+    }
+  }
   return spec;
 }
 
@@ -182,6 +189,7 @@ World buildWorld(const std::vector<PrimitiveSpec>& objects) {
     const PrimitiveSpec& spec = objects[i];
     try {
       std::unique_ptr<Primitive> primitive = makePrimitive(spec);
+      primitive->setReflectivity(spec.reflectivity);
       for (const PrimitiveSpec::Constraint& constraint : spec.constraints) {
         primitive->addPlaneConstraint(PlaneConstraint(constraint.normal, constraint.point));
       }

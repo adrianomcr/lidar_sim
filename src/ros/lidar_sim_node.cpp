@@ -93,10 +93,10 @@ LidarSimNode::LidarSimNode(ros::NodeHandle& nh, const ros::NodeHandle& pnh)
     mesh_ = std::make_shared<const TriangleMesh>(loadTriangleMesh(world_file_));
     std::string reason;
     if (!GpuMeshScanner::available(&reason)) {
-      throw std::runtime_error("A PLY mesh is ray-cast on the GPU, and " + reason +
+      throw std::runtime_error("A triangle mesh is ray-cast on the GPU, and " + reason +
                                ". Use a YAML world instead.");
     }
-    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_);
+    gpu_ = std::make_unique<GpuMeshScanner>(*mesh_, static_cast<float>(params_.default_reflectivity));
     ROS_INFO("Loaded %zu triangles from %s (GPU)", mesh_->triangles.size(), world_file_.c_str());
   } else {
     world_ = loadWorldFile(world_file_);
@@ -251,7 +251,8 @@ void LidarSimNode::run() {
     const TimedPose& reference = poses.front();
     tf_broadcaster_.sendTransform(
         toGroundTruthTransform(reference.position, reference.orientation, params_, scan_start));
-    toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_);
+    toPointCloud2(returns_, params_.lidar_frame, scan_start, cloud_, point_time_, model_.signal,
+                  model_.reflectivity, model_.publish_ring, static_cast<float>(params_.intensity));
     cloud_pub_.publish(cloud_);
 
     stats.add((ros::WallTime::now() - compute_started_wall).toSec(),

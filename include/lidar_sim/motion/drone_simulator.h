@@ -31,6 +31,8 @@ class DroneSimulator {
     Eigen::Quaterniond lidar_mount = Eigen::Quaterniond::Identity();  ///< LiDAR to body.
     ImuError imu;  ///< Bias and Gaussian noise on the gyro and the accelerometer.
     QuadrotorController::Config controller;
+    /// Distance at which a waypoint counts as reached [m]. The hold timer starts then.
+    double arrival_distance = 0.5;
     std::vector<Waypoint> waypoints;
   };
 
@@ -39,11 +41,17 @@ class DroneSimulator {
   /// Advances the simulation by `dt`, with `t` the time elapsed since the start.
   void step(double t, double dt);
 
-  /// Flies to `goal` from the next step on. Its `time` is ignored.
+  /// Flies to `goal` from the next step on. Its hold is ignored.
   void setGoal(const Waypoint& goal);
-  /// Returns to the mission waypoint active at the current time.
+  /// Returns to the current mission waypoint, still in flight.
   void clearGoal();
   bool hasGoal() const { return has_goal_; }
+
+  /// Replaces the mission without resetting the pose. The current index is kept when it still
+  /// fits. A waypoint move cancels a hold that was already counting, so the drone has to arrive
+  /// again.
+  void setMission(std::vector<Waypoint> waypoints);
+  int missionIndex() const { return index_; }
 
   const RigidBodyState& state() const { return state_; }
   const ImuMeasurement& imu() const { return imu_; }
@@ -52,6 +60,9 @@ class DroneSimulator {
 
  private:
   void measure(const Eigen::Vector3d& specific_force_world);
+  /// After take-off, starts `hold` once the drone is within `arrival_distance`, then steps to
+  /// the next waypoint. The last waypoint is never left.
+  void followMission(double t);
 
   Config config_;
   std::mt19937 imu_rng_;
@@ -63,7 +74,10 @@ class DroneSimulator {
   Waypoint goal_;
   bool has_goal_ = false;
   bool taken_off_ = false;  ///< Hover and climb are over, for the rest of the flight.
-  double time_ = 0.0;       ///< `t` of the last step.
+  bool holding_ = false;    ///< Arrived at `index_` and waiting out its hold.
+  int index_ = 0;
+  double hold_started_ = 0.0;
+  double time_ = 0.0;  ///< `t` of the last step.
 };
 
 }  // namespace lidar_sim

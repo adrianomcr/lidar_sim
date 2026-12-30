@@ -196,7 +196,8 @@ void LidarScanner::scan(const World& world, const Eigen::Vector3d& position,
   scan(world, std::vector<TimedPose>{pose}, returns);
 }
 
-void LidarScanner::writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns) {
+void LidarScanner::writeReturns(const std::vector<double>& ranges, std::vector<LidarReturn>& returns,
+                                const std::vector<double>* surface_reflectivity) {
   if (ranges.size() != beam_directions_.size()) {
     throw std::invalid_argument("range count does not match the LiDAR beams");
   }
@@ -224,6 +225,11 @@ void LidarScanner::writeReturns(const std::vector<double>& ranges, std::vector<L
       hit.distance = static_cast<float>(range);
       hit.azimuth = azimuths_[i];
       hit.intensity = config_.intensity;
+      if (surface_reflectivity != nullptr && index < surface_reflectivity->size()) {
+        hit.surface_reflectivity = static_cast<float>((*surface_reflectivity)[index]);
+      } else {
+        hit.surface_reflectivity = 1.0f;
+      }
       hit.ring = static_cast<std::uint16_t>(ring);
       // disable_skew measures the whole cloud from the pose at the start of the revolution.
       hit.time = config_.disable_skew ? 0.0 : firing_times_[i] + ring * ring_time_step_;
@@ -234,6 +240,7 @@ void LidarScanner::writeReturns(const std::vector<double>& ranges, std::vector<L
 void LidarScanner::castColumns(const World& world, const std::vector<FiringColumn>& columns,
                                std::vector<LidarReturn>& returns) {
   std::vector<double> ranges(beam_directions_.size(), kNoHit);
+  std::vector<double> reflectivities(beam_directions_.size(), 1.0);
 
   // Each thread writes a disjoint set of rings, so the output needs no synchronization.
   const int num_threads = config_.num_threads;
@@ -244,24 +251,28 @@ void LidarScanner::castColumns(const World& world, const std::vector<FiringColum
     const int first = t * num_rings / num_threads;
     const int last = (t + 1) * num_rings / num_threads;
     workers.emplace_back(&LidarScanner::castRings, this, std::cref(world), std::cref(columns), first,
-                         last, std::ref(ranges));
+                         last, std::ref(ranges), std::ref(reflectivities));
   }
-  castRings(world, columns, 0, num_rings / num_threads, ranges);
+  castRings(world, columns, 0, num_rings / num_threads, ranges, reflectivities);
   for (std::thread& worker : workers) {
     worker.join();
   }
-  writeReturns(ranges, returns);
+  writeReturns(ranges, returns, &reflectivities);
 }
 
 void LidarScanner::castRings(const World& world, const std::vector<FiringColumn>& columns,
-                             int first_ring, int last_ring, std::vector<double>& ranges) const {
+                             int first_ring, int last_ring, std::vector<double>& ranges,
+                             std::vector<double>& reflectivities) const {
   const int num_rings = config_.num_rings;
   for (int i = 0; i < config_.num_azimuth_steps; ++i) {
     const FiringColumn& column = columns[static_cast<std::size_t>(i)];
     for (int ring = first_ring; ring < last_ring; ++ring) {
       const std::size_t index = static_cast<std::size_t>(i) * num_rings + ring;
       // The ray leaves the sensor where it actually is at this column.
-      ranges[index] = world.castRay(column.origin, column.rotation * beam_directions_[index]);
+      const World::RayHit hit =
+          world.closestHit(column.origin, column.rotation * beam_directions_[index]);
+      ranges[index] = hit.distance;
+      reflectivities[index] = hit.reflectivity;
     }
   }
 }
